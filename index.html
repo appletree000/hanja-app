@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>한자앱</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#e4ecf7">
+<!--설치-->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="한자앱">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<!--/설치-->
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app"></main>
+<div id="say" role="status"></div>
+<input id="file" type="file" accept=".json,application/json" hidden>
+<dialog id="dlg"></dialog>
+<!--자료-->
+<script src="judge.js"></script>
+<script src="ink.js"></script>
+<script src="voice.js"></script>
+<script src="grade.js"></script>
+<script src="hear.js"></script>
+<script src="read.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
