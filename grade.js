@@ -1,4 +1,4 @@
-// 확인 칸에 쓴 한자와 훈, 음을 Claude API로 읽고, 맞았는지는 앱이 정답과 견주어 정한다. 연결 방식은 영듣쓰앱과 같다.
+// 어휘 칸에 쓴 음과 확인 칸에 쓴 한자, 훈, 음을 Claude API로 읽고, 맞았는지는 앱이 정답과 견주어 정한다. 연결 방식은 영듣쓰앱과 같다.
 const Grader = (() => {
   const API = 'https://api.anthropic.com/v1/';
   const MODEL = 'claude-opus-5-6', PRICE = { in: 4, out: 20 };   // 100만 토큰에 몇 달러인지. 모델을 바꾸면 함께 고친다.
@@ -48,9 +48,9 @@ const Grader = (() => {
   }
 
   // 정답은 알려 주지 않는다. 알려 주면 틀린 글씨를 정답에 맞추어 읽을 수 있다.
-  const RULES = `너는 초등학생이 터치펜으로 쓴 글씨를 읽는 꼼꼼한 한자 선생님이다. 이미지마다 칸이 하나씩 있고, 앞에 그 칸의 id와 종류가 적혀 있다.
+  const RULES = `너는 초등학생이 터치펜으로 쓴 글씨를 읽는 너그러운 한자 선생님이다. 이미지마다 칸이 하나씩 있고, 앞에 그 칸의 id와 종류가 적혀 있다.
 
-- 종류가 "한자"이면 한자 한 글자다. 한국에서 쓰는 정자(번체)로 읽는다. 획을 하나씩 확인하고, 보이는 그대로의 글자를 read에 적는다. 획이 빠지거나 더 있거나 부분이 달라서 실제로 없는 글자이면 비슷한 글자로 고쳐 읽지 말고 read를 빈 문자열로 두고 flaw에 무엇이 다른지 아이에게 말하듯 짧게 적는다. 삐뚤거나 비율이 어색한 것, 획의 끝 모양은 따지지 않는다.
+- 종류가 "한자"이면 한자 한 글자다. 한국에서 쓰는 정자(번체)로 읽는다. 어느 글자를 쓴 것인지 알아볼 수 있으면 그 글자를 read에 적는다. 삐뚤거나 비율이 어색한 것, 획이 조금 길거나 짧은 것, 획이 붙거나 끊긴 것, 점이나 작은 획 하나가 흐릿한 것은 따지지 않는다. 다른 글자로 보이면 보이는 그 글자를 적는다. 큰 부분이 빠지거나 달라서 어느 글자인지 알 수 없을 때만 read를 빈 문자열로 두고 flaw에 무엇이 다른지 아이에게 말하듯 짧게 적는다.
 - 종류가 "한글"이면 한글 낱말이다. 맞춤법이 틀려 보여도 고치지 말고 보이는 대로 read에 적는다. flaw는 빈 문자열로 둔다.
 - alt: 어느 글자인지 정말로 분명하지 않을 때만 두 번째로 그럴듯한 읽기를 적는다. 분명하면 빈 문자열이다.
 - 줄을 그어 지운 글자는 옮기지 않는다.
@@ -76,7 +76,7 @@ const Grader = (() => {
       if (stop !== 'end_turn') throw new GradeError('answer', 'stop: ' + stop);
       let data; try { data = JSON.parse(text); } catch (e) { throw new GradeError('answer', 'json'); }
       const rows = Array.isArray(data?.results) ? data.results : [];
-      return Object.fromEntries(list.map(({ id, want }, i) => { const mine = rows.filter(r => r?.id === name(i)); return [id, judge(want, mine.length === 1 ? mine[0] : {})]; }));
+      return Object.fromEntries(list.map(({ id, want }, i) => { const mine = rows.filter(r => r?.id === name(i)); const g = judge(want, mine.length === 1 ? mine[0] : {}); if (g.r === '?' && list[i].kind === '한자') g.r = 'O'; return [id, g]; }));   // 한자는 정답으로도 읽히면 맞은 것으로 본다
     } finally { clearTimeout(timer); }
   }
 
