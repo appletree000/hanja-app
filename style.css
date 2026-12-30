@@ -50,6 +50,8 @@ mark{background:#fff0b8;padding:2px 8px;border-radius:6px}.ver{margin-top:24px;c
 .bar .count{font-size:19px}.turn{background:#fff;border-radius:14px;margin-top:16px;padding:22px 16px 28px;text-align:center;border-top:10px solid var(--sun)}.turn.ai{border-color:var(--line)}
 .whose{font-size:24px;font-weight:700}.say{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 22px;margin:18px 0 6px}.say>div{display:grid;justify-items:center}.say span{font-size:clamp(88px,19vw,170px);line-height:1.15}.say b{font-size:26px;min-height:1.55em}
 .blue{color:#1746e0}.red{color:var(--red)}.whole{font-size:32px;font-weight:700;min-height:1.6em}.line.mid{justify-content:center}b.mid{font-size:26px}
+.say button{background:none;padding:0 10px;box-shadow:inset 0 0 0 2px var(--line);border-radius:14px}.say button[aria-pressed=true]{box-shadow:inset 0 0 0 5px var(--red)}
+.drills{margin-top:18px}.drills h3{font-size:20px;margin:0 0 10px}.tri{color:var(--red)}
 .wide{width:100%;margin-top:18px}
 .read h1{font-size:28px;margin-top:16px}
 .word{display:grid;grid-template-columns:minmax(150px,auto) minmax(0,1fr);gap:8px 28px;align-items:center;background:#fff;border-radius:14px;padding:20px 24px;margin-bottom:14px}

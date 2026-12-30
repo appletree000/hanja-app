@@ -32,10 +32,14 @@ const Hear = (() => {
         for (const r of stem ? [j, stem] : [j]) { const e = find(s, pos, r, near(r.length), at => { for (let k = 0; k <= 4; k++) for (const x of eums(eum)) if (s.startsWith(x, at + k)) return at + k + x.length; return -1; }); if (e > 0 && (best < 0 || e < best)) best = e; } }
       if (best > 0) { pos = best; n++; }
     }
-    const said = !word.r || find(s, word.l.length > 1 && n === word.l.length ? pos : 0, jamo(word.r), tight(jamo(word.r).length)) > 0, long = s.length >= .6 * word.l.reduce((k, [h, e]) => k + jamo(h[0] + e).length, jamo(word.r).length);
+    const r = jamo(word.r), tol = tight(r.length), long = s.length >= .6 * word.l.reduce((k, [h, e]) => k + jamo(h[0] + e).length, r.length);
+    // 뜻과 음을 찾다가 끝의 단어까지 지나쳤을 수 있다(윗 상 최상). 길게 말했고 단어로 끝나면 단어를 읽은 것이다
+    const said = !word.r || find(s, word.l.length > 1 && n === word.l.length ? pos : 0, r, tol) > 0 || (long && s.length > 1.5 * r.length && find(s, Math.max(0, s.length - r.length - 1), r, tol) > 0);
     return { ok: said && (word.r ? n * 2 >= word.l.length || long : n === word.l.length), n, said };
   }
   // 모른다는 말
   const asks = t => /알려|가르쳐|모르|몰라|안\s*배|못\s*배|배운\s*적/.test(t);
-  return { check, asks, jamo };
+  // 알려 달라는 말 없이 모르겠다고만 하면 △
+  const gives = t => /모르|몰라/.test(t) && !/알려|가르쳐|안\s*배|못\s*배|배운\s*적/.test(t);
+  return { check, asks, gives, jamo };
 })();
