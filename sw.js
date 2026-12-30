@@ -1,6 +1,6 @@
 // 인터넷이 되면 새 파일을, 안 되면 저장해 둔 파일을 쓴다.
-const CACHE = 'hanja-app-3';   // app.js의 VERSION과 같게
-const FILES = ['./', 'index.html', 'style.css', 'judge.js', 'ink.js', 'voice.js', 'grade.js', 'hear.js', 'read.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'hanja-app-4';   // app.js의 VERSION과 같게
+const FILES = ['./', 'index.html', 'style.css', 'judge.js', 'ink.js', 'voice.js', 'grade.js', 'hear.js', 'read.js', 'sync.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 // 같은 주소에 있는 다른 앱의 저장본은 건드리지 않는다.

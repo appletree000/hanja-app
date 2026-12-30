@@ -1,6 +1,6 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'hanja-app-3';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
+const VERSION = 'hanja-app-4';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
 const CELLS = 12, DAILY = 2, HELP = 2, DRILL = 10;   // 글자마다 쓰는 칸, 하루에 하는 글자, 엄마에게 넘길 수 있게 되는 틀린 횟수
 
 // 다른 앱과 같은 주소에 올려도 섞이지 않게 저장 이름을 다르게 한다.
@@ -68,7 +68,7 @@ function home() {
     ${!S.chars.length ? '<p>부모님 메뉴에서 한자 자료 파일을 넣어 주세요.</p>' : `${Object.keys(S.sheets).length ? `<section class="now"><h2>1. 한자읽기</h2>${Read.picks()}${drillPicks()}</section>` : ''}
       <section class="now"><h2>2. 한자쓰기</h2><p class="msg">${lock ? '요일별 한자를 다 읽으면 열려요.' : left.length ? '오늘 할 글자' : list.length ? '오늘 할 것을 다 했어요!' : '넣어 둔 글자를 모두 끝냈어요!'}</p>
       <div class="picks">${list.map(c => `<button class="pick" data-open="${c.id}" ${lock ? 'disabled' : ''}><span class="big" lang="ko">${c.ch}</span><b>${esc(c.hun)} ${esc(c.eum)}</b><span>${{ look: '시작하기', write: '이어서 쓰기', read: '이어서 어휘 하기', check: '이어서 확인하기', end: '끝남' }[work(c.id).st]}</span></button>`).join('')}</div></section>`}
-    <details class="parent" ${view.parent ? 'open' : ''}><summary>부모님 메뉴</summary>${view.parent ? parent() : ''}</details></div>`;
+    ${Sync.line()}<details class="parent" ${view.parent ? 'open' : ''}><summary>부모님 메뉴</summary>${view.parent ? parent() : ''}</details></div>`;
 }
 
 const drillPicks = () => { const L = drillsLeft(); return L.length ? `<div class="drills"><h3><span class="tri">△</span> 10번씩 쓸 글자</h3><div class="picks">${L.map(d => `<button class="pick" data-drill="${d.id}"><span class="big" lang="ko">${d.ch}</span><b>${esc(d.hun)} ${esc(d.eum)}</b><span>${Object.values(work(d.id).fields).some(x => x.s.length || x.ok) ? '이어서 쓰기' : '쓰기'}</span></button>`).join('')}</div></div>` : ''; };
@@ -86,6 +86,7 @@ function parent() {
     <h2>어휘와 확인 칸 채점 연결 (API 키)</h2><p>${S.key ? '키가 저장되어 있습니다. 새 키를 넣으면 바뀝니다.' : '아직 키가 없습니다. 키가 없으면 어휘와 확인 칸의 글씨는 채점하지 않고, 엄마가 볼 수 있게 남겨 둡니다.'} 키는 이 기기에만 저장됩니다.</p>
     <form id="keyform" class="line"><input id="key" type="password" autocomplete="off" placeholder="sk-ant-..." aria-label="API 키"><button class="sub">확인하고 저장</button></form><p id="keymsg" role="status"></p>${S.use[today().slice(0, 7)] ? `<p>이번 달 채점 요금: 약 ${S.use[today().slice(0, 7)].toFixed(2)}달러</p>` : ''}
     <h2>한자 자료</h2><p>읽기 ${Object.values(S.sheets).reduce((n, x) => n + x.length, 0)}단어, 쓰기 ${S.chars.length}글자가 들어 있습니다. 새 파일을 넣어도 기록은 그대로입니다.</p><button class="sub" data-act="pick">자료 파일 넣기</button>
+    ${Sync.menu()}
     <h2>비밀번호</h2><button class="sub" data-act="pin">비밀번호 바꾸기</button><p class="ver">앱 버전 ${VERSION.split('-').pop()}</p>`;
 }
 function record(c, w) {
@@ -254,19 +255,31 @@ const valid = d => d?.sheets && Object.entries(d.sheets).every(([k, x]) => SHEET
   && Array.isArray(c.strokes) && c.strokes.length > 0 && c.strokes.every(p => Array.isArray(p) && p.length >= 4 && p.length % 2 === 0 && p.every(Number.isFinite)) && Array.isArray(c.words) && c.words.length > 0 && c.words.every(v => [v.w, v.r, v.m].every(str))
   && Array.isArray(c.check) && c.check.length > 0 && c.check.every(v => [v.w, v.r, v.m].every(str) && Array.isArray(v.letters) && v.letters.length > 0 && v.letters.every(l => str(l.c) && str(l.eum) && Array.isArray(l.hun) && l.hun.length > 0 && l.hun.every(str))));
 const take = d => { S.names = d.names; S.chars = d.chars; S.sheets = d.sheets; S.kid = Math.min(S.kid, d.names.length - 1); };
-$('#file').addEventListener('change', async e => {
-  const f = e.target.files[0]; e.target.value = '';
-  let d; try { d = JSON.parse(await f.text()); } catch (err) { /* 아래에서 안내 */ }
-  if (!valid(d)) return say('한자앱 자료 파일이 아닙니다.');
-  take(d); await Store.set('data', d).catch(failed); await loadWorks(); await Read.load(); await saveSet(); render(); say(`${d.chars.length}글자를 넣었습니다.`);
+// auto: 저절로 받은 것. 아이가 이미 한 것이 빠져 있으면 넣지 않는다.
+async function putFile(f, auto) {
+  const d = JSON.parse(await f.text());
+  if (!valid(d)) throw new Error('kind');
+  if (auto) {
+    const kids = S.names.map((_, i) => i), gone = [...S.chars.filter(c => !d.chars.some(x => x.id === c.id) && kids.some(k => work(c.id, k).st !== 'look')).map(c => c.ch), ...Object.keys(S.sheets).filter(k => !d.sheets[k] && kids.some(i => { const r = Read.rec(k, i); return r.i || r.log.length; })).map(k => SHEETS[k])];
+    if (d.names.length < S.names.length || gone.length) throw Sync.wrong('gone', { gone: gone.length ? gone : ['기록'] });
+  }
+  try { await Store.set('data', d); } catch (e) { throw Sync.wrong('save', { cause: e }); }
+  take(d); await loadWorks(); await Read.load(); await saveSet(); render();
   navigator.storage?.persist?.().catch(() => {});
+  return d.chars.length;
+}
+$('#file').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { say(`${await putFile(f)}글자를 넣었습니다.`); } catch (err) { if (err.code === 'save') failed(err); else say('한자앱 자료 파일이 아닙니다.'); }
 });
 
 (async () => {
   try {
     Object.assign(S, await Store.get('set'));
     const d = window.HANJA || await Store.get('data'); if (d) take(d);
-    await loadWorks(); await Read.load(); render(true);
+    await loadWorks(); await Read.load();
+    if (!window.HANJA) Sync.start({ name: 'hanja-app', files: ['한자앱_자료.json'], calm: () => view.page === 'home' && !view.busy, say, put: f => putFile(f, true) });
+    render(true);
     if (location.protocol !== 'file:' && isSecureContext) navigator.serviceWorker?.register('sw.js').catch(() => {});
   } catch (e) { console.error(e); $('#app').textContent = '저장된 기록을 열지 못했어요. 브라우저를 닫았다가 다시 열어 주세요.'; }
 })();
