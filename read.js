@@ -177,5 +177,14 @@ const Read = (() => {
     if (Object.keys(r.items).length) r.log.unshift({ at: Date.now(), items: r.items });
     return Object.assign(r, { i: 0, items: {}, redo: [] });
   }
+  // 부모님 메뉴의 "읽기 기록 지우기". 한자쓰기, 시험, 쓰기 시작한 △ 글자는 그대로 둔다
+  const untouched = (d, kid) => { const w = work(d.id, kid); return w.st !== 'end' && !Object.values(w.fields).some(x => x.s.length || x.ok || x.tries.length); };
+  async function wipe() {
+    const kid = S.kid;
+    const a = await window.ask(`<h2>${esc(S.names[kid])}의 읽기 기록을 모두 지울까요?</h2><p><b>지우는 것:</b> 수·목·토요일과 새 한자의 읽기, 읽을 줄 아는 글자와 헷갈리는 글자, 복습 날짜, 아직 쓰지 않은 △ 글자</p><p><b>남는 것:</b> 한자쓰기, 시험, 이미 쓴 △ 글자</p><p>오늘 읽기를 끝낸 것도 지워져서, 한자쓰기는 다시 읽어야 열립니다. 지우면 되돌릴 수 없습니다.</p>`, '지우기');
+    if (!a.ok) return;   // window.ask: 이 파일의 ask와 다른, 묻는 창
+    halt(); Object.keys(S.sheets).forEach(k => { reads[kid + '/' + k] = { i: 0, items: {}, redo: [], set: null, seen: {}, miss: {}, log: [], day: '' }; save(k, kid); });
+    drills[kid] = drills[kid].filter(d => !untouched(d, kid)); saveDrills(kid); Quiz.wipe(kid); render(); say('읽기 기록을 지웠습니다.');
+  }
   const load = () => Promise.all([Quiz.load(), Exam.load(), ...S.names.flatMap((_, kid) => Object.keys(S.sheets).map(async k => { const key = kid + '/' + k; reads[key] = renew(reads[key] || await Store.get(`read/${kid}/${k}`) || { i: 0, items: {}, log: [], day: '' }, list(k)); }))]);
-  return { open, page, picks, report, mark, load, halt, doneToday, color, act, v, rec, step, now, choose, amount, renew };})();
+  return { wipe, open, page, picks, report, mark, load, halt, doneToday, color, act, v, rec, step, now, choose, amount, renew };})();

@@ -1,6 +1,6 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'hanja-app-6';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
+const VERSION = 'hanja-app-7';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
 const CELLS = 12, DAILY = 2, HELP = 2, DRILL = 10;   // 글자마다 쓰는 칸, 하루에 하는 글자, 엄마에게 넘길 수 있게 되는 틀린 횟수
 
 // 다른 앱과 같은 주소에 올려도 섞이지 않게 저장 이름을 다르게 한다.
@@ -94,7 +94,7 @@ function drillReport() {
 }
 function parent() {
   const kid = esc(S.names[S.kid]), did = S.chars.filter(isEnd), c = char(view.look) || S.chars[0], w = c && work(c.id);
-  return `${Object.keys(S.sheets).length ? `<h2>${kid}: 시험</h2>${Exam.report()}<h2>${kid}: 읽을 줄 아는지</h2>${Quiz.report()}<h2>${kid}: 읽기에서 틀린 것과 모른 것</h2>${Read.report()}` : ''}${drills[S.kid]?.length ? `<h2>${kid}: △ 10번 쓰기</h2><ol class="rec">${drillReport()}</ol>` : ''}<h2>${kid}: 배운 글자</h2><p>${did.length ? `<span class="big" lang="ko">${did.map(x => x.ch).join(' ')}</span><br>요일별 읽기에서 파란색이 검은색으로 바뀝니다.` : '아직 끝낸 글자가 없습니다.'}</p>
+  return `${Object.keys(S.sheets).length ? `<h2>${kid}: 시험</h2>${Exam.report()}<h2>${kid}: 읽을 줄 아는지</h2>${Quiz.report()}<h2>${kid}: 읽기에서 틀린 것과 모른 것</h2>${Read.report()}<button class="link" data-act="wiperead">${kid}의 읽기 기록 모두 지우기</button>` : ''}${drills[S.kid]?.length ? `<h2>${kid}: △ 10번 쓰기</h2><ol class="rec">${drillReport()}</ol>` : ''}<h2>${kid}: 배운 글자</h2><p>${did.length ? `<span class="big" lang="ko">${did.map(x => x.ch).join(' ')}</span><br>요일별 읽기에서 파란색이 검은색으로 바뀝니다.` : '아직 끝낸 글자가 없습니다.'}</p>
     ${c ? `<h2>${kid}: 글자별 쓰기 기록</h2><label class="line">글자 <select id="look">${S.chars.map(x => `<option value="${x.id}" ${x === c ? 'selected' : ''}>${x.ch} ${esc(x.hun)} ${esc(x.eum)}</option>`).join('')}</select></label>${record(c, w)}
     <h2>${kid}: 쓰기 열기</h2><div class="line">${canWrite() ? '' : '<button class="sub" data-act="unlock">읽기 전에 쓰기 열기(오늘만)</button>'}<button class="sub" data-act="early">오늘 두 글자 더 열기</button></div>` : ''}
     <h2>어휘와 확인 칸 채점 연결 (API 키)</h2><p>${S.key ? '키가 저장되어 있습니다. 새 키를 넣으면 바뀝니다.' : '아직 키가 없습니다. 키가 없으면 어휘와 확인 칸의 글씨는 채점하지 않고, 엄마가 볼 수 있게 남겨 둡니다.'} 키는 이 기기에만 저장됩니다.</p>
@@ -239,7 +239,7 @@ const pinBox = type => `<input type="${type}" inputmode="numeric" maxlength="4" 
 async function newPin() { const a = await ask(`<h2>부모님 비밀번호 정하기</h2><p>숫자 네 자리를 넣어 주세요.</p>${pinBox('text')}`); if (!a.ok) return false; S.pin = a.text; await saveSet(); return true; }
 async function enter() { if (!S.pin) return newPin(); const a = await ask(`<h2>부모님 비밀번호</h2>${pinBox('password')}`); if (a.ok && a.text !== S.pin) say('비밀번호가 달라요.'); return a.ok && a.text === S.pin; }
 
-const ACTS = { unlock: async () => { S.open[S.kid] = today(); await saveSet(); render(); say('오늘 쓰기를 열었습니다.'); }, home: goHome, review: () => { view.parent = false; Read.open(null); }, check, grade, skip, pick: () => $('#file').click(), write: async () => { work().st = 'write'; await saveWork(); render(true); }, pin: async () => { if (await newPin()) say('비밀번호를 바꿨습니다.'); },
+const ACTS = { wiperead: () => Read.wipe(), unlock: async () => { S.open[S.kid] = today(); await saveSet(); render(); say('오늘 쓰기를 열었습니다.'); }, home: goHome, review: () => { view.parent = false; Read.open(null); }, check, grade, skip, pick: () => $('#file').click(), write: async () => { work().st = 'write'; await saveWork(); render(true); }, pin: async () => { if (await newPin()) say('비밀번호를 바꿨습니다.'); },
   early: async () => { const e = S.early[S.kid]; S.early[S.kid] = { day: today(), n: (e?.day === today() ? e.n : 0) + 1 }; await saveSet(); render(); say('두 글자를 더 열었습니다.'); } };
 document.addEventListener('click', async e => {
   if (e.target.closest('.parent>summary')) { e.preventDefault(); if (!view.parent && !await enter()) return; view.parent = !view.parent; return render(); }

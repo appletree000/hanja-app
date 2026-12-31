@@ -93,6 +93,8 @@ const Quiz = (() => {
     const from = good.length ? good : own.length ? own : all;
     return from.length ? from[s % from.length] : null;
   }
+  // 읽기 기록 지우기: 맞음·틀림과 복습을 비운다. 쓰기를 끝낸 글자의 복습은 fill이 쓴 날부터 다시 잡는다
+  function wipe(kid = S.kid) { know[kid] = {}; done[kid] = { day: '', n: 0 }; Store.set('revday/' + kid, done[kid]).catch(failed); save(kid); }
   async function load() { for (let kid = 0; kid < S.names.length; kid++) { know[kid] ||= await Store.get('know/' + kid) || {}; done[kid] ||= await Store.get('revday/' + kid) || { day: '', n: 0 }; } }
 
   /* ---------- 부모님 메뉴 ---------- */
@@ -115,5 +117,5 @@ const Quiz = (() => {
       <dt>복습할 글자 <b>${g.review.length}</b></dt><dd>${Object.entries(when).map(([d, ks]) => `<p>${d}: <b lang="ko">${ks.map(chOf).join(' ')}</b></p>`).join('') || '없습니다.'}</dd>
       ${g.half.length ? `<dt>음은 맞았고 뜻은 아직 묻지 않은 글자 <b>${g.half.length}</b></dt><dd lang="ko">${g.half.map(chOf).join(' ')}</dd>` : ''}</dl>`;
   }
-  return { forms, hard, wrongs, all: ch => chars().get(ch), eum, hun, which, note, again, passed, due, did, count, card, word, load, report, groups, syllables, same, letter, chOf, eumOf, addDays, DAYS };
+  return { wipe, forms, hard, wrongs, all: ch => chars().get(ch), eum, hun, which, note, again, passed, due, did, count, card, word, load, report, groups, syllables, same, letter, chOf, eumOf, addDays, DAYS };
 })();
