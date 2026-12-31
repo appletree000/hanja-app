@@ -54,9 +54,11 @@ mark{background:#fff0b8;padding:2px 8px;border-radius:6px}.ver{margin-top:24px;c
 .drills{margin-top:18px}.drills h3{font-size:20px;margin:0 0 10px}.tri{color:var(--red)}
 .wide{width:100%;margin-top:18px}
 .read h1{font-size:28px;margin-top:16px}
-.word{display:grid;grid-template-columns:minmax(150px,auto) minmax(0,1fr);gap:8px 28px;align-items:center;background:#fff;border-radius:14px;padding:20px 24px;margin-bottom:14px}
-.word .big{font-size:58px}.mean{font-size:23px}.told{font-size:21px}.hint{color:var(--red);min-height:1.5em}.good{color:var(--green);font-weight:700;font-size:21px}
+.word{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,auto);gap:8px 28px;align-items:center;background:#fff;border-radius:14px;padding:20px 24px;margin-bottom:14px}
+/* 왼손으로 쓰다가 누르지 않게 누르는 글자와 단추는 오른쪽에 둔다 */
+.word .chs{order:1;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:flex-start;max-width:340px}.word .link{display:block;margin-left:auto}
+.ch{display:grid;justify-items:center;min-width:72px;padding:4px 6px;background:none;border-radius:12px;-webkit-user-select:none;user-select:none}button.ch{box-shadow:inset 0 0 0 2px var(--line)}.ch span{font-size:58px;line-height:1.2}.ch b{font-size:18px}.ch i{font-style:normal;font-size:14px;color:var(--soft)}.ch.seen{background:#fff6d6}.ch.hinted{background:#eaf2fb}.ch.hinted b{font-size:26px;line-height:1.3}.mean{font-size:23px}.told{font-size:21px}.hint{color:var(--red);min-height:1.5em}.good{color:var(--green);font-weight:700;font-size:21px}
 #say{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);background:var(--ink);color:#fff;border-radius:12px;padding:12px 22px;opacity:0;pointer-events:none;transition:.2s;z-index:9;max-width:90vw}#say.on{opacity:1;transform:translate(-50%,0)}
 dialog{border:0;border-radius:16px;padding:26px;max-width:min(440px,92vw);color:inherit}dialog::backdrop{background:#1b2a4188}dialog input{display:block;width:100%;min-height:50px;border:2px solid var(--edge);border-radius:10px;padding:6px 12px;margin:12px 0}
-@media(max-width:560px){.cells{grid-template-columns:repeat(2,minmax(0,1fr))}.word{grid-template-columns:1fr}}
+@media(max-width:560px){.cells{grid-template-columns:repeat(2,minmax(0,1fr))}.word{grid-template-columns:1fr}.word .chs{order:0}}
 @media(prefers-reduced-motion:reduce){#say{transition:none}}

@@ -1,6 +1,6 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'hanja-app-4';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
+const VERSION = 'hanja-app-5';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
 const CELLS = 12, DAILY = 2, HELP = 2, DRILL = 10;   // 글자마다 쓰는 칸, 하루에 하는 글자, 엄마에게 넘길 수 있게 되는 틀린 횟수
 
 // 다른 앱과 같은 주소에 올려도 섞이지 않게 저장 이름을 다르게 한다.
@@ -14,7 +14,7 @@ const S = { key: '', use: {}, pin: '', kid: 0, names: ['첫째', '둘째'], earl
 // 기록은 works['아이/글자 번호']. st: look 글자 보기, write 쓰기, read 어휘(소리 내어 읽고 음 쓰기), check 확인, end 끝남
 // cells: 칸마다 { s: 획, ok: true 맞음 | 'mom' 엄마에게 보임, tries: 틀린 것 [{ s, kind, why, at, right }] }
 // fields: 어휘와 확인 칸마다 cells와 같은 모양. 이름은 어휘가 'w-번호', 확인이 '단어-글자-종류'(h 한자, m 훈, e 음). peek: 한자를 보고 씀
-// words: 어휘마다 { told: 음을 알려 줌 }. ok와 heard는 마이크로 읽던 버전 1의 기록
+// words: 어휘마다 { told: 음을 알려 줌, seen: { 글자 자리: { at 처음 누른 때, old: 요일별에서 이미 배운 글자, wait: 힌트만 보고 아직 뜻과 음은 안 봄 } } }. ok와 heard는 마이크로 읽던 버전 1의 기록
 const works = {};
 const view = { page: 'home', id: null, parent: false, look: null, busy: false, stuck: '' };
 const newWork = () => ({ st: 'look', cells: Array.from({ length: CELLS }, () => ({ s: [], ok: false, tries: [] })), words: {}, fields: {}, at: 0 });
@@ -38,6 +38,19 @@ const KINDS = { h: ['한자', 1], m: ['훈', 1.7], e: ['음', 1] };
 const fieldsOf = c => c.check.flatMap((v, i) => v.letters.flatMap((l, j) => Object.entries(KINDS).map(([k, [name, wide]]) => ({ key: `${i}-${j}-${k}`, k, name, wide, c: l.c, want: k === 'h' ? [l.c] : k === 'm' ? l.hun : [l.eum] }))));
 const wordsOf = c => c.words.map((v, i) => ({ key: `w-${i}`, k: 'w', name: '음', wide: v.r.length, c: v.w, want: [v.r] }));
 const listOf = (c, w) => w.st === 'drill' ? drillOf(c) : w.st === 'read' ? wordsOf(c) : fieldsOf(c);   // 지금 화면의 칸
+// 어휘에서 오늘 글자가 아닌 한자의 뜻과 음. 읽기 자료에서 찾고, 음이 여럿이면 이 단어의 음과 같은 것을 먼저 쓴다
+function meaning(ch, eum) {
+  const all = Object.values(S.sheets).flat().flatMap(x => [...x.w].flatMap((k, j) => k === ch ? [x.l[j]] : [])), l = all.find(x => x[1] === eum) || all[0], c = S.chars.find(x => x.ch === ch);
+  return l ? `${l[0][0]} ${l[1]}` : c ? `${c.hun} ${c.eum}` : '';
+}
+// 이미 배운 글자: 요일별 읽기에 그 아이의 검은 글씨로 나오거나, 한자쓰기를 끝낸 글자
+const knows = ch => S.chars.some(c => c.ch === ch && isEnd(c)) || ['WED', 'THU', 'SAT'].some(k => S.sheets[k]?.some(x => [...x.w].some((y, j) => y === ch && !Read.color(x, j))));
+// 배운 글자의 힌트: 그 글자가 나오는 요일별 단어 하나(읽는 법은 보이지 않는다). 모두 배운 글자로 된 두 글자 단어를 먼저 고른다
+function hintWord(ch, eum, not) {
+  const all = ['WED', 'THU', 'SAT'].flatMap(k => S.sheets[k] || []).filter(x => x.r && x.w !== not && [...x.w].some((y, j) => y === ch && x.l[j][1] === eum && !Read.color(x, j)));
+  const plain = x => [...x.w].every((_, j) => !Read.color(x, j));
+  return (all.find(x => plain(x) && [...x.w].length === 2) || all.find(plain) || all[0])?.w || '';
+}
 const wordOf = (w, i) => w.words[i] ||= { ok: false, told: false, heard: [] };
 
 const dayKey = at => { const d = new Date(at); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
@@ -91,7 +104,7 @@ function parent() {
 }
 function record(c, w) {
   const bad = w.cells.flatMap((x, i) => x.tries.map((t, k) => `<li>${pairs(c, t)}<p><b>${i + 1}번 칸</b> ${esc(t.why)}${x.ok === 'mom' && k === x.tries.length - 1 ? ' <mark>아이가 맞게 썼다고 했어요</mark>' : ''}</p></li>`));
-  const said = c.words.map((v, i) => { const r = w.words[i]; return r && (r.ok === 'mom' || r.told || r.heard.length) ? `<li><p><b lang="ko">${v.w}</b> ${esc(v.r)}${r.told ? ' <mark>○ 음을 알려 줌</mark>' : ''}${r.ok === 'mom' ? ' <mark>엄마가 확인할 것</mark>' : ''}</p>${r.heard.length ? `<p>앱이 들은 말: ${r.heard.map(esc).join(' / ')}</p>` : ''}</li>` : ''; }).join('');
+  const said = c.words.map((v, i) => { const r = w.words[i]; const seen = Object.entries(r?.seen || {}).map(([j, x]) => ` <mark>${x.wait ? '배운 글자, 힌트만 봄' : x.old ? '다시 볼 글자' : '뜻과 음을 봄'}: ${[...v.w][j]} ${esc(meaning([...v.w][j], v.r[j]))}</mark>`).join(''); return r && (r.ok === 'mom' || r.told || seen || r.heard.length) ? `<li><p><b lang="ko">${v.w}</b> ${esc(v.r)}${r.told ? ' <mark>○ 음을 알려 줌</mark>' : ''}${seen}${r.ok === 'mom' ? ' <mark>엄마가 확인할 것</mark>' : ''}</p>${r.heard.length ? `<p>앱이 들은 말: ${r.heard.map(esc).join(' / ')}</p>` : ''}</li>` : ''; }).join('');
   const wrote = [...wordsOf(c), ...fieldsOf(c)].map(f => { const x = w.fields?.[f.key]; if (!x || !(x.tries.length || x.ok === 'mom')) return '';
     return `<li><p><b lang="ko">${f.c}</b>의 ${f.name} (정답: ${f.want.map(esc).join(', ')})${x.ok === 'mom' ? ' <mark>엄마가 확인할 것</mark>' : ''}</p><div class="tried">${[...x.tries, ...(x.ok === 'mom' ? [{ s: x.s, why: '마지막에 쓴 것' }] : [])].map(t => `<figure>${Ink.svg(t.s, { label: '쓴 글씨' })}<figcaption>${esc(t.why)}</figcaption></figure>`).join('')}</div></li>`; }).join('');
   return `<p>${{ look: '아직 시작하지 않았습니다.', write: '쓰는 중입니다.', read: '어휘를 하는 중입니다.', check: '확인 칸을 쓰는 중입니다.', end: '끝냈습니다.' }[w.st]} 다시 쓴 칸 ${w.cells.filter(x => x.tries.length).length}개${w.peek ? ' · 확인에서 한자를 보고 씀' : ''}</p>
@@ -124,11 +137,15 @@ function cell(c, x, i) {
 }
 function read(c, w) {
   const list = wordsOf(c), again = list.some(f => { const x = fieldOf(w, f.key); return x.tries.length && !x.ok; });
-  return `<section class="read"><h1><span lang="ko">${c.ch}</span> ${esc(c.hun)} <b>${esc(c.eum)}</b> 어휘</h1><p class="msg">${again ? '빨간 칸만 다시 써요.' : '음과 뜻을 소리 내어 읽으면서, 칸에 음을 써요.'} <b id="left"></b></p>${stuckBox()}
+  return `<section class="read"><h1><span lang="ko">${c.ch}</span> ${esc(c.hun)} <b>${esc(c.eum)}</b> 어휘</h1><p class="msg">${again ? '빨간 칸만 다시 써요.' : '음과 뜻을 소리 내어 읽으면서, 칸에 음을 써요. 모르는 한자는 눌러 봐요.'} <b id="left"></b></p>${stuckBox()}
     ${c.words.map((v, i) => { const told = wordOf(w, i).told, x = fieldOf(w, list[i].key);
-      return `<div class="word" id="w${i}"><p class="big" lang="ko">${v.w}</p><div><p class="mean">${esc(v.m)}</p>${told ? `<p class="told">음: <b>${esc(v.r)}</b></p>` : ''}
+      return `<div class="word" id="w${i}"><div class="chs">${letters(c, w, v, i)}</div><div><p class="mean">${esc(v.m)}</p>${told ? `<p class="told">음: <b>${esc(v.r)}</b></p>` : ''}
         <div style="max-width:${v.r.length * 150}px">${field(c, w, list[i])}</div>${told || x.ok || x.tries.length >= HELP ? '' : `<button class="link" data-tell="${i}">알려 주세요</button>`}</div></div>`; }).join('')}${doneBtn('wide')}</section>`;
 }
+// 단어의 글자들. 오늘 글자가 아니면 눌러서 뜻과 음을 볼 수 있고, 본 글자에는 표시가 남는다
+const letters = (c, w, v, i) => [...v.w].map((ch, j) => { const m = ch !== c.ch && meaning(ch, v.r[j]), seen = m && w.words[i]?.seen?.[j];
+  if (seen?.wait) { const h = hintWord(ch, v.r[j], v.w); return `<button class="ch hinted" data-seen="${i}-${j}" aria-label="${ch} 뜻과 음 보기"><span lang="ko">${ch}</span>${h ? `<b lang="ko">${h}</b>` : ''}<i>떠올려 봐요</i></button>`; }
+  return seen ? `<div class="ch seen"><span lang="ko">${ch}</span><b>${esc(m)}</b><i>${seen.old ? '다시 볼 글자' : '봤어요'}</i></div>` : m ? `<button class="ch" data-seen="${i}-${j}" aria-label="${ch} 뜻과 음 보기"><span lang="ko">${ch}</span></button>` : `<div class="ch"><span lang="ko">${ch}</span></div>`; }).join('');
 function drillPage(c, w) {
   const all = drillOf(c), again = all.some(f => { const x = fieldOf(w, f.key); return x.tries.length && !x.ok; });
   return `<section class="write"><div class="head"><span class="big" lang="ko">${c.ch}</span><h1>${esc(c.hun)} <b>${esc(c.eum)}</b></h1></div>${model(c)?.order ? `<img class="order" src="${model(c).order}" alt="${c.ch} 획순">` : ''}
@@ -236,6 +253,11 @@ document.addEventListener('click', async e => {
   if (d.mom) { const x = work().cells[d.mom]; x.s = x.tries[x.tries.length - 1].s; x.ok = 'mom'; Ink.forget(); return finishWrite(); }
   if (d.mine) { const x = fieldOf(work(), d.mine); x.s = x.tries[x.tries.length - 1].s; x.ok = 'mom'; Ink.forget(); return finishCheck(); }
   if (d.peek) { view.peek = view.peek === +d.peek ? null : +d.peek; work().peek = true; await saveWork(); return render(); }
+  if (d.seen) { Ink.finish(); const [i, j] = d.seen.split('-'), ch = [...char().words[i].w][j]; all = wordOf(work(), i).seen ||= {}, x = all[j];
+    if (!x) { const old = knows(ch); all[j] = { at: Date.now(), old, ...(old ? { wait: true } : {}) }; if (old) say('배운 글자예요. 떠올려 봐요. 한 번 더 누르면 알려 줘요.'); }
+    else if (!x.wait || Date.now() - x.at < 800) return;   // 실수로 두 번 눌린 것은 힌트에서 멈춘다
+    else x.wait = false;
+    await saveWork(); return render(); }
   if (d.tell) { wordOf(work(), d.tell).told = true; await saveWork(); return render(); }
   if (d.wipe && confirm(`${char(+d.wipe).ch}의 기록을 지우고 처음부터 할까요? 되돌릴 수 없습니다.`)) { works[S.kid + '/' + d.wipe] = newWork(); await saveWork(d.wipe); render(); }
 });
