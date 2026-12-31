@@ -62,3 +62,17 @@ mark{background:#fff0b8;padding:2px 8px;border-radius:6px}.ver{margin-top:24px;c
 dialog{border:0;border-radius:16px;padding:26px;max-width:min(440px,92vw);color:inherit}dialog::backdrop{background:#1b2a4188}dialog input{display:block;width:100%;min-height:50px;border:2px solid var(--edge);border-radius:10px;padding:6px 12px;margin:12px 0}
 @media(max-width:560px){.cells{grid-template-columns:repeat(2,minmax(0,1fr))}.word{grid-template-columns:1fr}.word .chs{order:0}}
 @media(prefers-reduced-motion:reduce){#say{transition:none}}
+/* 읽은 음과 뜻 고르기 */
+.review{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;background:var(--sun);padding:16px 22px;margin-bottom:14px;font-size:21px}.review span{font-weight:700}
+.say.less span{font-size:clamp(64px,13vw,120px)}.say .hot{background:#fff6d6;border-radius:14px;box-shadow:inset 0 0 0 3px var(--sun)}.say.less>div{padding:4px 10px}
+.slot{display:grid;place-items:center;font-style:normal;font-size:34px;min-width:64px;min-height:54px;border-bottom:4px solid var(--edge)}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;max-width:640px;margin:20px auto 12px}.tiles.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tiles button{background:var(--page);box-shadow:inset 0 0 0 2px var(--edge);font-size:32px;font-weight:700;min-height:76px;padding:6px}.tiles.two button{font-size:25px}.tiles button:active{background:var(--sun)}
+.know{margin:0}.know dt{font-weight:700;margin-top:12px}.know dd{margin:2px 0 0;line-height:1.9}.know dd[lang]{font-size:23px;letter-spacing:.06em}
+.say small{font-size:20px;color:var(--soft)}
+/* 시험 */
+.exam li{display:grid;grid-template-columns:34px 130px minmax(0,2fr) minmax(0,1.2fr);gap:14px;align-items:center;background:#fff;border-radius:14px;padding:9px 16px;margin-top:10px}.exam .big{font-size:104px;text-align:center}.exam .no{font-size:20px;color:var(--soft)}
+.exam .cell{border-color:var(--edge);padding:4px}.exam .cap{font-size:16px;line-height:1.3}.turnpage{justify-content:flex-end;margin-top:18px}.turnpage #left{margin-right:14px;color:var(--soft)}
+.points{font-size:34px}.points b{font-size:84px;color:var(--blue);line-height:1.1}.again{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 24px}.again .big{font-size:64px}.none{display:grid;place-items:center;aspect-ratio:1;background:#fff;color:var(--soft)}.tried .sub{padding:6px 10px;min-height:40px;font-size:15px}.tried .line{gap:6px;justify-content:center}
+@media(max-width:560px){.exam li{grid-template-columns:24px 62px minmax(0,2fr) minmax(0,1.2fr);gap:6px;padding:10px 8px}.exam .big{font-size:52px}}
+.paper:has(.exam){padding-bottom:16px}

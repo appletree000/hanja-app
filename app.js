@@ -1,6 +1,6 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'hanja-app-5';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
+const VERSION = 'hanja-app-6';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
 const CELLS = 12, DAILY = 2, HELP = 2, DRILL = 10;   // 글자마다 쓰는 칸, 하루에 하는 글자, 엄마에게 넘길 수 있게 되는 틀린 횟수
 
 // 다른 앱과 같은 주소에 올려도 섞이지 않게 저장 이름을 다르게 한다.
@@ -10,7 +10,7 @@ const Store = (() => {
   return { get: k => run('readonly', s => s.get(k)), set: (k, v) => run('readwrite', s => s.put(v, k)) };
 })();
 
-const S = { key: '', use: {}, pin: '', kid: 0, names: ['첫째', '둘째'], early: {}, open: {}, sheets: {}, chars: [] };   // early: 오늘 더 열어 준 횟수 { day, n }, open: 읽기 전에 쓰기를 열어 준 날
+const S = { key: '', use: {}, pin: '', kid: 0, names: ['첫째', '둘째'], early: {}, open: {}, sheets: {}, chars: [], near: {} };   // early: 오늘 더 열어 준 횟수 { day, n }, open: 읽기 전에 쓰기를 열어 준 날
 // 기록은 works['아이/글자 번호']. st: look 글자 보기, write 쓰기, read 어휘(소리 내어 읽고 음 쓰기), check 확인, end 끝남
 // cells: 칸마다 { s: 획, ok: true 맞음 | 'mom' 엄마에게 보임, tries: 틀린 것 [{ s, kind, why, at, right }] }
 // fields: 어휘와 확인 칸마다 cells와 같은 모양. 이름은 어휘가 'w-번호', 확인이 '단어-글자-종류'(h 한자, m 훈, e 음). peek: 한자를 보고 씀
@@ -40,14 +40,14 @@ const wordsOf = c => c.words.map((v, i) => ({ key: `w-${i}`, k: 'w', name: '음'
 const listOf = (c, w) => w.st === 'drill' ? drillOf(c) : w.st === 'read' ? wordsOf(c) : fieldsOf(c);   // 지금 화면의 칸
 // 어휘에서 오늘 글자가 아닌 한자의 뜻과 음. 읽기 자료에서 찾고, 음이 여럿이면 이 단어의 음과 같은 것을 먼저 쓴다
 function meaning(ch, eum) {
-  const all = Object.values(S.sheets).flat().flatMap(x => [...x.w].flatMap((k, j) => k === ch ? [x.l[j]] : [])), l = all.find(x => x[1] === eum) || all[0], c = S.chars.find(x => x.ch === ch);
+  const all = Object.values(S.sheets).flat().flatMap(x => [...x.w].flatMap((k, j) => k === ch ? [x.l[j]] : [])), l = all.find(x => x[1] === eum) || all.find(x => Quiz.same(x[1], eum)) || all[0], c = S.chars.find(x => x.ch === ch);
   return l ? `${l[0][0]} ${l[1]}` : c ? `${c.hun} ${c.eum}` : '';
 }
 // 이미 배운 글자: 요일별 읽기에 그 아이의 검은 글씨로 나오거나, 한자쓰기를 끝낸 글자
 const knows = ch => S.chars.some(c => c.ch === ch && isEnd(c)) || ['WED', 'THU', 'SAT'].some(k => S.sheets[k]?.some(x => [...x.w].some((y, j) => y === ch && !Read.color(x, j))));
 // 배운 글자의 힌트: 그 글자가 나오는 요일별 단어 하나(읽는 법은 보이지 않는다). 모두 배운 글자로 된 두 글자 단어를 먼저 고른다
 function hintWord(ch, eum, not) {
-  const all = ['WED', 'THU', 'SAT'].flatMap(k => S.sheets[k] || []).filter(x => x.r && x.w !== not && [...x.w].some((y, j) => y === ch && x.l[j][1] === eum && !Read.color(x, j)));
+  const all = ['WED', 'THU', 'SAT'].flatMap(k => S.sheets[k] || []).filter(x => x.r && x.w !== not && [...x.w].some((y, j) => y === ch && Quiz.same(x.l[j][1], eum) && !Read.color(x, j)));
   const plain = x => [...x.w].every((_, j) => !Read.color(x, j));
   return (all.find(x => plain(x) && [...x.w].length === 2) || all.find(plain) || all[0])?.w || '';
 }
@@ -65,12 +65,12 @@ function todays() {   // 오늘 끝낸 글자와 이어서 할 글자
 const canWrite = () => !Object.keys(S.sheets).length || Read.doneToday(S.kid) || S.open[S.kid] === today();
 const failed = e => { console.error('save', e); say('저장하지 못했어요. 패드의 저장 공간을 확인해 주세요.'); };
 const saveWork = (id = view.id, kid = S.kid) => Store.set(`work/${kid}/${id}`, works[kid + '/' + id]).catch(failed);
-const saveSet = () => { const { chars, sheets, ...rest } = S; return Store.set('set', rest).catch(failed); };
+const saveSet = () => { const { chars, sheets, near, ...rest } = S; return Store.set('set', rest).catch(failed); };
 const loadWorks = () => Promise.all(S.names.flatMap((_, kid) => [...S.chars.map(async c => { works[kid + '/' + c.id] ||= await Store.get(`work/${kid}/${c.id}`) || newWork(); }),
   (async () => { drills[kid] ||= await Store.get('drills/' + kid) || []; for (const d of drills[kid]) works[kid + '/' + d.id] ||= await Store.get(`work/${kid}/${d.id}`) || newDrill(); })()]));
 function say(text) { const el = $('#say'); el.textContent = text; el.classList.add('on'); clearTimeout(say.t); say.t = setTimeout(() => el.classList.remove('on'), 4000); }
 let timer;
-Ink.setup(key => view.id === null || view.busy ? null : key.includes('-') ? fieldOf(work(), key) : work().cells[key], () => { const id = view.id, kid = S.kid; clearTimeout(timer); timer = setTimeout(saveWork, 300, id, kid); progress(); });
+Ink.setup(key => view.page === 'exam' ? Exam.slot(key) : view.id === null || view.busy ? null : key.includes('-') ? fieldOf(work(), key) : work().cells[key], () => { if (view.page === 'exam') return Exam.changed(); const id = view.id, kid = S.kid; clearTimeout(timer); timer = setTimeout(saveWork, 300, id, kid); progress(); });
 
 /* ---------- 처음 화면 ---------- */
 function home() {
@@ -78,12 +78,13 @@ function home() {
   const lock = !canWrite();
   return `<div class="home"><h1>한자앱</h1>
     <div class="kids" role="group" aria-label="이름 고르기">${S.names.map((n, i) => `<button class="sub" data-kid="${i}" aria-pressed="${i === S.kid}">${esc(n)}</button>`).join('')}</div>
-    ${!S.chars.length ? '<p>부모님 메뉴에서 한자 자료 파일을 넣어 주세요.</p>' : `${Object.keys(S.sheets).length ? `<section class="now"><h2>1. 한자읽기</h2>${Read.picks()}${drillPicks()}</section>` : ''}
+    ${!S.chars.length ? '<p>부모님 메뉴에서 한자 자료 파일을 넣어 주세요.</p>' : `${Object.keys(S.sheets).length ? `<section class="now"><h2>1. 한자읽기</h2>${reviewPick()}${Read.picks()}${drillPicks()}</section>` : ''}
       <section class="now"><h2>2. 한자쓰기</h2><p class="msg">${lock ? '요일별 한자를 다 읽으면 열려요.' : left.length ? '오늘 할 글자' : list.length ? '오늘 할 것을 다 했어요!' : '넣어 둔 글자를 모두 끝냈어요!'}</p>
-      <div class="picks">${list.map(c => `<button class="pick" data-open="${c.id}" ${lock ? 'disabled' : ''}><span class="big" lang="ko">${c.ch}</span><b>${esc(c.hun)} ${esc(c.eum)}</b><span>${{ look: '시작하기', write: '이어서 쓰기', read: '이어서 어휘 하기', check: '이어서 확인하기', end: '끝남' }[work(c.id).st]}</span></button>`).join('')}</div></section>`}
+      <div class="picks">${list.map(c => `<button class="pick" data-open="${c.id}" ${lock ? 'disabled' : ''}><span class="big" lang="ko">${c.ch}</span><b>${esc(c.hun)} ${esc(c.eum)}</b><span>${{ look: '시작하기', write: '이어서 쓰기', read: '이어서 어휘 하기', check: '이어서 확인하기', end: '끝남' }[work(c.id).st]}</span></button>`).join('')}</div></section>${Object.keys(S.sheets).length ? Exam.card() : ''}`}
     ${Sync.line()}<details class="parent" ${view.parent ? 'open' : ''}><summary>부모님 메뉴</summary>${view.parent ? parent() : ''}</details></div>`;
 }
 
+const reviewPick = () => { const n = Quiz.due().length; return n ? `<button class="review" data-act="review"><b>복습할 글자 ${n}개</b><span>복습하기</span></button>` : ''; };
 const drillPicks = () => { const L = drillsLeft(); return L.length ? `<div class="drills"><h3><span class="tri">△</span> 10번씩 쓸 글자</h3><div class="picks">${L.map(d => `<button class="pick" data-drill="${d.id}"><span class="big" lang="ko">${d.ch}</span><b>${esc(d.hun)} ${esc(d.eum)}</b><span>${Object.values(work(d.id).fields).some(x => x.s.length || x.ok) ? '이어서 쓰기' : '쓰기'}</span></button>`).join('')}</div></div>` : ''; };
 
 /* ---------- 부모님 메뉴 ---------- */
@@ -93,7 +94,7 @@ function drillReport() {
 }
 function parent() {
   const kid = esc(S.names[S.kid]), did = S.chars.filter(isEnd), c = char(view.look) || S.chars[0], w = c && work(c.id);
-  return `${Object.keys(S.sheets).length ? `<h2>${kid}: 읽기에서 확인할 것</h2>${Read.report()}` : ''}${drills[S.kid]?.length ? `<h2>${kid}: △ 10번 쓰기</h2><ol class="rec">${drillReport()}</ol>` : ''}<h2>${kid}: 배운 글자</h2><p>${did.length ? `<span class="big" lang="ko">${did.map(x => x.ch).join(' ')}</span><br>요일별 읽기에서 파란색이 검은색으로 바뀝니다.` : '아직 끝낸 글자가 없습니다.'}</p>
+  return `${Object.keys(S.sheets).length ? `<h2>${kid}: 시험</h2>${Exam.report()}<h2>${kid}: 읽을 줄 아는지</h2>${Quiz.report()}<h2>${kid}: 읽기에서 틀린 것과 모른 것</h2>${Read.report()}` : ''}${drills[S.kid]?.length ? `<h2>${kid}: △ 10번 쓰기</h2><ol class="rec">${drillReport()}</ol>` : ''}<h2>${kid}: 배운 글자</h2><p>${did.length ? `<span class="big" lang="ko">${did.map(x => x.ch).join(' ')}</span><br>요일별 읽기에서 파란색이 검은색으로 바뀝니다.` : '아직 끝낸 글자가 없습니다.'}</p>
     ${c ? `<h2>${kid}: 글자별 쓰기 기록</h2><label class="line">글자 <select id="look">${S.chars.map(x => `<option value="${x.id}" ${x === c ? 'selected' : ''}>${x.ch} ${esc(x.hun)} ${esc(x.eum)}</option>`).join('')}</select></label>${record(c, w)}
     <h2>${kid}: 쓰기 열기</h2><div class="line">${canWrite() ? '' : '<button class="sub" data-act="unlock">읽기 전에 쓰기 열기(오늘만)</button>'}<button class="sub" data-act="early">오늘 두 글자 더 열기</button></div>` : ''}
     <h2>어휘와 확인 칸 채점 연결 (API 키)</h2><p>${S.key ? '키가 저장되어 있습니다. 새 키를 넣으면 바뀝니다.' : '아직 키가 없습니다. 키가 없으면 어휘와 확인 칸의 글씨는 채점하지 않고, 엄마가 볼 수 있게 남겨 둡니다.'} 키는 이 기기에만 저장됩니다.</p>
@@ -172,11 +173,11 @@ function end(c) {
   return `<section class="look"><p class="giant" lang="ko">${c.ch}</p><h1>${esc(c.hun)}<b>${esc(c.eum)}</b></h1><p class="done">다 했어요!</p>${next ? `<button class="main" data-open="${next.id}">${c.sheet ? '이어서 한자쓰기' : '다음 글자 하기'}</button>` : '<button class="main" data-act="home">끝내기</button>'}</section>`;
 }
 function progress() {
-  const el = $('#left'); if (!el) return;
+  const el = $('#left'); if (!el) return; if (view.page === 'exam') return Exam.left();
   const w = work(), n = (w.st === 'write' ? w.cells : listOf(char(), w).map(f => fieldOf(w, f.key))).filter(x => !x.ok && !x.s.length).length; el.textContent = n ? `남은 칸 ${n}개` : '모두 채웠어요.';
 }
 function render(top) {
-  const y = scrollY; $('#app').innerHTML = view.page === 'paper' ? paper() : view.page === 'read' ? Read.page() : home(); Ink.mount(); progress(); scrollTo(0, top ? 0 : y);
+  const y = scrollY; $('#app').innerHTML = view.page === 'paper' ? paper() : view.page === 'read' ? Read.page() : view.page === 'exam' ? Exam.page() : home(); Ink.mount(); progress(); scrollTo(0, top ? 0 : y);
 }
 
 /* ---------- 진행 ---------- */
@@ -205,7 +206,7 @@ async function grade() {
     for (const f of todo) if (f.k === 'h' && f.c === c.ch && model(c)) { const r = Judge.check(fieldOf(w, f.key).s, model(c).strokes); res[f.key] = r.ok ? { r: 'O' } : { r: 'X', ...r }; }
     const rest = todo.filter(f => !res[f.key]);
     if (!S.key) rest.forEach(f => { res[f.key] = { r: '?' }; });
-    else if (rest.length) Object.assign(res, await Grader.read(S.key, rest.map(f => ({ id: f.key, kind: f.k === 'h' ? '한자' : '한글', want: f.want, image: Ink.image(fieldOf(w, f.key).s, f.wide) }))));
+    else if (rest.length) Object.assign(res, await Grader.read(S.key, rest.map(f => ({ id: f.key, kind: f.k === 'h' ? '한자' : '한글', want: f.k === 'm' ? Quiz.forms(f.want) : f.want, image: Ink.image(fieldOf(w, f.key).s, f.wide) }))));
     for (const f of todo) { const x = fieldOf(w, f.key), g = res[f.key];
       if (g.r === 'O') x.ok = true; else if (g.r === '?') x.ok = 'mom';
       else { x.tries.push({ s: x.s, kind: g.kind, at: g.at, right: g.right, why: g.why || g.flaw || (g.read ? `"${g.read}"로 보여요.` : '글씨를 읽지 못했어요. 또박또박 써요.') }); x.s = []; } }
@@ -226,7 +227,7 @@ function skip() {   // 채점이 안 될 때: 채운 칸을 모두 엄마에게 
   left.forEach(x => { x.ok = 'mom'; }); view.stuck = ''; Ink.forget(); return finishCheck();
 }
 Grader.onCost(n => { const m = today().slice(0, 7); S.use[m] = (S.use[m] || 0) + n; saveSet(); });
-function goHome() { Ink.finish(); Ink.forget(); Voice.stop(); Read.halt(); view.page = 'home'; render(true); }
+function goHome() { Ink.finish(); Exam.halt(); Ink.forget(); Read.halt(); view.page = 'home'; render(true); }
 
 function ask(html, yes = '확인', no = '취소') {
   const d = $('#dlg');
@@ -238,13 +239,15 @@ const pinBox = type => `<input type="${type}" inputmode="numeric" maxlength="4" 
 async function newPin() { const a = await ask(`<h2>부모님 비밀번호 정하기</h2><p>숫자 네 자리를 넣어 주세요.</p>${pinBox('text')}`); if (!a.ok) return false; S.pin = a.text; await saveSet(); return true; }
 async function enter() { if (!S.pin) return newPin(); const a = await ask(`<h2>부모님 비밀번호</h2>${pinBox('password')}`); if (a.ok && a.text !== S.pin) say('비밀번호가 달라요.'); return a.ok && a.text === S.pin; }
 
-const ACTS = { unlock: async () => { S.open[S.kid] = today(); await saveSet(); render(); say('오늘 쓰기를 열었습니다.'); }, home: goHome, check, grade, skip, pick: () => $('#file').click(), write: async () => { work().st = 'write'; await saveWork(); render(true); }, pin: async () => { if (await newPin()) say('비밀번호를 바꿨습니다.'); },
+const ACTS = { unlock: async () => { S.open[S.kid] = today(); await saveSet(); render(); say('오늘 쓰기를 열었습니다.'); }, home: goHome, review: () => { view.parent = false; Read.open(null); }, check, grade, skip, pick: () => $('#file').click(), write: async () => { work().st = 'write'; await saveWork(); render(true); }, pin: async () => { if (await newPin()) say('비밀번호를 바꿨습니다.'); },
   early: async () => { const e = S.early[S.kid]; S.early[S.kid] = { day: today(), n: (e?.day === today() ? e.n : 0) + 1 }; await saveSet(); render(); say('두 글자를 더 열었습니다.'); } };
 document.addEventListener('click', async e => {
   if (e.target.closest('.parent>summary')) { e.preventDefault(); if (!view.parent && !await enter()) return; view.parent = !view.parent; return render(); }
   const d = e.target.closest('#app button')?.dataset; if (!d) return;
   if (d.act) return ACTS[d.act]();
   if (d.read) return Read.act(d.read);
+  if (d.exam) return Exam.act(d.exam);
+  if (d.exammark) return Exam.mark(d.exammark);
   if (d.sheet) { view.parent = false; return Read.open(d.sheet); }
   if (d.mark) return Read.mark(d.mark);
   if (d.kid) { S.kid = +d.kid; view.parent = false; view.look = null; await saveSet(); return render(); }
@@ -253,7 +256,7 @@ document.addEventListener('click', async e => {
   if (d.mom) { const x = work().cells[d.mom]; x.s = x.tries[x.tries.length - 1].s; x.ok = 'mom'; Ink.forget(); return finishWrite(); }
   if (d.mine) { const x = fieldOf(work(), d.mine); x.s = x.tries[x.tries.length - 1].s; x.ok = 'mom'; Ink.forget(); return finishCheck(); }
   if (d.peek) { view.peek = view.peek === +d.peek ? null : +d.peek; work().peek = true; await saveWork(); return render(); }
-  if (d.seen) { Ink.finish(); const [i, j] = d.seen.split('-'), ch = [...char().words[i].w][j]; all = wordOf(work(), i).seen ||= {}, x = all[j];
+  if (d.seen) { Ink.finish(); const [i, j] = d.seen.split('-'), ch = [...char().words[i].w][j], all = wordOf(work(), i).seen ||= {}, x = all[j];
     if (!x) { const old = knows(ch); all[j] = { at: Date.now(), old, ...(old ? { wait: true } : {}) }; if (old) say('배운 글자예요. 떠올려 봐요. 한 번 더 누르면 알려 줘요.'); }
     else if (!x.wait || Date.now() - x.at < 800) return;   // 실수로 두 번 눌린 것은 힌트에서 멈춘다
     else x.wait = false;
@@ -269,14 +272,15 @@ document.addEventListener('submit', async e => {
   try { await Grader.checkKey(key); S.key = key; await saveSet(); render(); $('#keymsg').textContent = '연결되었습니다. 저장했습니다.'; }
   catch (err) { msg.textContent = err.code === 'offline' ? '인터넷이 연결되지 않았습니다.' : err.code === 'key' ? '키가 맞지 않습니다. 다시 확인해 주세요.' : '지금은 확인할 수 없습니다. 잠시 뒤에 다시 해 주세요.'; }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { Ink.finish(); Voice.stop(); if (view.page === 'read' && Read.v.phase !== 'end') { Read.halt(); render(); } } else if (view.page === 'home' && !view.parent) render(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { Ink.finish(); if (view.page === 'read' && Read.v.phase !== 'end') { Read.halt(); render(); } } else if (view.page === 'home' && !view.parent) render(); });
 
 const img = v => v === undefined || /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(v), str = v => typeof v === 'string' && !!v;
 const sheetOk = x => Array.isArray(x) && x.length > 0 && x.every(w => str(w.w) && typeof w.r === 'string' && typeof w.f === 'string' && Array.isArray(w.l) && w.l.length === [...w.w].length && w.l.every(l => Array.isArray(l[0]) && l[0].length > 0 && l[0].every(str) && str(l[1])));
-const valid = d => d?.sheets && Object.entries(d.sheets).every(([k, x]) => SHEETS[k] && sheetOk(x)) && d?.kind === 'hanja-app-set' && d.version === 1 && Array.isArray(d.names) && d.names.length > 0 && d.names.every(str) && Array.isArray(d.chars) && d.chars.length > 0 && d.chars.every(c => Number.isInteger(c.id) && [c.ch, c.mean, c.hun, c.eum, c.origin].every(str) && img(c.pic) && img(c.order)
+const nearOk = n => n === undefined || (n && typeof n === 'object' && Object.values(n).every(x => Array.isArray(x) && x.every(str)));
+const valid = d => nearOk(d?.near) && d?.sheets && Object.entries(d.sheets).every(([k, x]) => SHEETS[k] && sheetOk(x)) && d?.kind === 'hanja-app-set' && d.version === 1 && Array.isArray(d.names) && d.names.length > 0 && d.names.every(str) && Array.isArray(d.chars) && d.chars.length > 0 && d.chars.every(c => Number.isInteger(c.id) && [c.ch, c.mean, c.hun, c.eum, c.origin].every(str) && img(c.pic) && img(c.order)
   && Array.isArray(c.strokes) && c.strokes.length > 0 && c.strokes.every(p => Array.isArray(p) && p.length >= 4 && p.length % 2 === 0 && p.every(Number.isFinite)) && Array.isArray(c.words) && c.words.length > 0 && c.words.every(v => [v.w, v.r, v.m].every(str))
   && Array.isArray(c.check) && c.check.length > 0 && c.check.every(v => [v.w, v.r, v.m].every(str) && Array.isArray(v.letters) && v.letters.length > 0 && v.letters.every(l => str(l.c) && str(l.eum) && Array.isArray(l.hun) && l.hun.length > 0 && l.hun.every(str))));
-const take = d => { S.names = d.names; S.chars = d.chars; S.sheets = d.sheets; S.kid = Math.min(S.kid, d.names.length - 1); };
+const take = d => { S.names = d.names; S.chars = d.chars; S.sheets = d.sheets; S.near = d.near || {}; S.kid = Math.min(S.kid, d.names.length - 1); };
 // auto: 저절로 받은 것. 아이가 이미 한 것이 빠져 있으면 넣지 않는다.
 async function putFile(f, auto) {
   const d = JSON.parse(await f.text());
