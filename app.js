@@ -1,6 +1,6 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'hanja-app-8';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
+const VERSION = 'hanja-app-10';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
 const CELLS = 12, DAILY = 2, HELP = 2, DRILL = 10;   // 글자마다 쓰는 칸, 하루에 하는 글자, 엄마에게 넘길 수 있게 되는 틀린 횟수
 
 // 다른 앱과 같은 주소에 올려도 섞이지 않게 저장 이름을 다르게 한다.
@@ -78,7 +78,7 @@ function home() {
   const lock = !canWrite();
   return `<div class="home"><h1>한자앱</h1>
     <div class="kids" role="group" aria-label="이름 고르기">${S.names.map((n, i) => `<button class="sub" data-kid="${i}" aria-pressed="${i === S.kid}">${esc(n)}</button>`).join('')}</div>
-    ${!S.chars.length ? '<p>부모님 메뉴에서 한자 자료 파일을 넣어 주세요.</p>' : `${Object.keys(S.sheets).length ? `<section class="now"><h2>1. 한자읽기</h2>${reviewPick()}${Read.picks()}${drillPicks()}</section>` : ''}
+    ${!S.chars.length ? '<p>부모님 메뉴에서 한자 자료 파일을 넣어 주세요.</p>' : `${Object.keys(S.sheets).length ? `<section class="now"><h2>1. 한자읽기</h2>${Read.picks()}${drillPicks()}</section>` : ''}
       <section class="now"><h2>2. 한자쓰기</h2><p class="msg">${lock ? '요일별 한자를 다 읽으면 열려요.' : left.length ? '오늘 할 글자' : list.length ? '오늘 할 것을 다 했어요!' : '넣어 둔 글자를 모두 끝냈어요!'}</p>
       <div class="picks">${list.map(c => `<button class="pick" data-open="${c.id}" ${lock ? 'disabled' : ''}><span class="big" lang="ko">${c.ch}</span><b>${esc(c.hun)} ${esc(c.eum)}</b><span>${{ look: '시작하기', write: '이어서 쓰기', read: '이어서 어휘 하기', check: '이어서 확인하기', end: '끝남' }[work(c.id).st]}</span></button>`).join('')}</div></section>${Object.keys(S.sheets).length ? Exam.card() : ''}`}
     ${Sync.line()}<details class="parent" ${view.parent ? 'open' : ''}><summary>부모님 메뉴</summary>${view.parent ? parent() : ''}</details></div>`;
@@ -249,6 +249,8 @@ document.addEventListener('click', async e => {
   if (d.exam) return Exam.act(d.exam);
   if (d.exammark) return Exam.mark(d.exammark);
   if (d.sheet) { view.parent = false; return Read.open(d.sheet); }
+  if (d.erase) return Read.erase(d.erase);
+  if (d.forgive) return Quiz.forgive(d.forgive);
   if (d.mark) return Read.mark(d.mark);
   if (d.kid) { S.kid = +d.kid; view.parent = false; view.look = null; await saveSet(); return render(); }
   if (d.open) { if (view.busy) return say('앞에서 쓴 글씨를 확인하고 있어요. 잠시만 기다려요.'); Object.assign(view, { page: 'paper', id: +d.open, parent: false, stuck: '', peek: null }); Ink.forget(); return render(true); }

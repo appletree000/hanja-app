@@ -1,8 +1,9 @@
 // 한자읽기: 앱이 단어를 골라 하나씩 띄운다. 아이가 음과 뜻을 고르면 AI가 한 번 읽고, 같이 따라 읽은 뒤 "다 읽었어요"로 넘어간다.
 // 한 번에 요일별 단어의 절반쯤(새 한자는 일주일 세 번에 절반)을 고른다. 다음에는 안 나온 단어를 먼저 고르고, 많이 틀린 단어는 다시 넣는다.
-// 틀린 단어는 끝에 한 번 더 묻는다. 틀렸다고 △를 붙이지는 않는다. 시작할 때 복습할 글자가 있으면 먼저 한다.
+// 틀린 단어는 끝에 한 번 더 묻는다. 틀렸다고 △를 붙이지는 않는다.
+// 차례: 요일별 한자 → 틀린 단어 다시 → 복습할 글자 → 새 한자 → △ 10번 쓰기 → 한자쓰기. 새 한자는 오늘 쓸 글자의 앞에서 배운 것까지만 나온다
 // 기록 reads['아이/종이']: set 이번에 고른 단어 번호(없으면 다음에 새로 고름), i set에서 다음 차례, redo 끝에 다시 물을 단어 번호, seen·miss { 단어: 나온·틀린 횟수 }, log 끝낸 기록, day 마지막으로 끝낸 날
-// items: { 단어 번호: { o: ○, told, t: [△ 글자 자리], e: 잘못 고른 음, h: [글자 자리, 잘못 고른 뜻], bad: [틀린 글자 자리], again: 끝에 다시 물었을 때 'O'|'X' } }. heard와 mom은 버전 5까지의 기록
+// items: { 단어 번호: { o: ○, told, t: [△ 글자 자리], p: △를 누를 때 묻던 것(e 음, h 뜻), e: 잘못 고른 음, h: [글자 자리, 잘못 고른 뜻], bad: [틀린 글자 자리], again: 끝에 다시 물었을 때 'O'|'X' } }. heard와 mom은 버전 5까지의 기록
 const SHEETS = { WED: '수요일', THU: '목요일', SAT: '토요일', NEW: '새 한자' };
 const reads = {};
 const Read = (() => {
@@ -23,35 +24,50 @@ const Read = (() => {
   function talk(text, done) {
     const me = turn; let over = false;
     const end = () => { if (over) return; over = true; clearTimeout(timer); if (me === turn) done(); };
-    const timer = setTimeout(end, 2000 + text.length * 350);
+    const timer = setTimeout(end, 3000 + text.length * 500);   // 소리가 끝났다는 알림이 안 올 때만 쓴다. 느리게 읽으므로(rate 0.735) 넉넉히
     if (!window.speechSynthesis) return void setTimeout(end, 500);
     speechSynthesis.cancel();
-    const u = talk.last = new SpeechSynthesisUtterance(text); u.lang = 'ko-KR'; u.rate = 1.05; u.onend = end; u.onerror = () => setTimeout(end, 1200); speechSynthesis.speak(u);
+    const u = talk.last = new SpeechSynthesisUtterance(text); u.lang = 'ko-KR'; u.rate = 0.735; u.onend = end; u.onerror = () => setTimeout(end, 1200); speechSynthesis.speak(u);
   }
   const go = (phase, top) => { v.phase = phase; v.at = Date.now(); render(top); };
   const clear = () => { turn++; Object.assign(v, { hint: '', told: [], pick: [], q: null, got: [], bad: [], spoken: false }); };
   // sheet가 null이면 복습만
-  function open(sheet) { halt(); clear(); Object.assign(v, { sheet, phase: 'ready' }); if (sheet && !rec().set) { Object.assign(rec(), { set: choose(sheet), i: 0, redo: [], items: {} }); save(); } view.page = 'read'; render(true); }
+  function open(sheet) {
+    halt(); clear(); Object.assign(v, { sheet, phase: 'ready' });
+    if (sheet === 'NEW' && rec().set) { const r = rec(), p = new Set(pool('NEW')); if (r.set.some(i => !p.has(i))) { if (Object.keys(r.items).length) r.log.unshift({ at: Date.now(), items: r.items }); r.set = null; } }   // 버전 8까지는 안 배운 것도 골랐다
+    if (sheet && !rec().set) { Object.assign(rec(), { set: choose(sheet), i: 0, redo: [], items: {} }); save(); } view.page = 'read'; render(true);
+  }
   function start() {
     try { navigator.wakeLock?.request('screen').then(l => { lock = l; }, () => {}); } catch (e) { /* 없어도 된다 */ }
-    const due = Quiz.due(); v.rev = due.length ? { left: due, card: null, word: null } : null; step();
+    if (v.sheet && v.sheet !== 'NEW') v.rev = null; else review(); step();
   }
+  const review = () => { const due = Quiz.due(); v.rev = due.length ? { left: due, card: null, word: null } : null; return !!v.rev; };
   const rest = () => { lock?.release?.().catch(() => {}); lock = null; };
-  function halt() { turn++; window.speechSynthesis?.cancel(); rest(); v.rev = null; if (v.phase !== 'end') v.phase = 'ready'; }
+  function halt() { turn++; window.speechSynthesis?.cancel(); rest(); v.rev = null; if (v.phase === 'end') return; v.phase = 'ready'; if (v.sheet && !rec()?.set) v.sheet = null; }   // 다 읽고 복습하다가 멈추면 복습만 남는다
   // 이번에 읽을 단어 고르기: 많이 틀린 단어를 먼저(3분의 1까지), 나머지는 적게 나온 단어부터
-  const amount = sheet => Math.ceil(list(sheet).length / (sheet === 'NEW' ? 6 : 2));
+  const MOST = 41;   // 새 한자를 한 번에 가장 많이 고르는 수
+  const amount = (sheet, kid = S.kid) => { const n = Math.ceil(pool(sheet, kid).length / 2); return sheet === 'NEW' ? Math.min(MOST, n) : n; };
+  // 고를 수 있는 단어 번호. 새 한자의 단어는 한자쓰기 차례대로 있다. 오늘 쓸 첫 글자의 단어가 시작되는 자리 앞까지만, 아직 안 쓴 글자가 든 단어는 빼고
+  function pool(sheet, kid = S.kid) {
+    const L = list(sheet), all = L.map((_, i) => i); if (sheet !== 'NEW' || !S.chars.length) return all;
+    const has = (i, c) => L[i].w.includes(c.ch), not = S.chars.filter(c => { const w = works[kid + '/' + c.id]; return w?.st !== 'end' || dayKey(w.at) >= today(); });
+    let at = -1; const from = S.chars.map((c, n) => { const i = all.find(i => i > at && has(i, c) && !(n && has(i, S.chars[n - 1]))); if (i !== undefined) at = i; return i; });   // 앞 글자의 단어에 섞여 나온 것은 시작이 아니다
+    let end = at + 1; while (at >= 0 && end < L.length && has(end, S.chars.at(-1))) end++;
+    const stop = not.length ? from.slice(S.chars.indexOf(not[0])).find(i => i !== undefined) ?? end : end;
+    return all.slice(0, stop).filter(i => !not.some(c => has(i, c)));
+  }
   function choose(sheet, kid = S.kid) {
-    const L = list(sheet), r = rec(sheet, kid), need = amount(sheet), luck = L.map(() => Math.random());
-    const hard = L.map((w, i) => [i, (r.miss[w.w] || 0) * 2 + Quiz.wrongs(w, kid)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1] || luck[a[0]] - luck[b[0]]).slice(0, Math.floor(need / 3)).map(x => x[0]);
-    const rest = L.map((_, i) => i).filter(i => !hard.includes(i)).sort((a, b) => (r.seen[L[a].w] || 0) - (r.seen[L[b].w] || 0) || luck[a] - luck[b]);
+    const L = list(sheet), r = rec(sheet, kid), can = pool(sheet, kid), need = amount(sheet, kid), luck = L.map(() => Math.random());
+    const hard = can.map(i => [i, (r.miss[L[i].w] || 0) * 2 + Quiz.wrongs(L[i], kid)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1] || luck[a[0]] - luck[b[0]]).slice(0, Math.floor(need / 3)).map(x => x[0]);
+    const rest = can.filter(i => !hard.includes(i)).sort((a, b) => (r.seen[L[a].w] || 0) - (r.seen[L[b].w] || 0) || luck[a] - luck[b]);
     return [...hard, ...rest.slice(0, need - hard.length)].sort((a, b) => a - b);
   }
   const quiz = () => { v.q = Quiz.eum(now()); go('eum', true); };
   function step() {
     clear();
     if (v.rev?.left.length) { Object.assign(v.rev, { card: Quiz.card(v.rev.left[0]), word: null }); return quiz(); }
-    if (v.rev) { v.rev = null; if (v.sheet) say('복습을 마쳤어요. 이제 읽어요.'); }
-    if (!v.sheet) { rest(); return go('end', true); }
+    if (v.rev) { v.rev = null; if (v.sheet && rec().set) say('복습을 마쳤어요. 이제 읽어요.'); }
+    if (!v.sheet || !rec().set) { rest(); return go('end', true); }
     const r = rec();
     if (r.i >= r.set.length && !r.redo.length) return finish();
     quiz();
@@ -113,28 +129,37 @@ const Read = (() => {
   function mark3() {
     const r = rec(), w = now(), x = item(r), js = [...v.pick].sort(); if (!js.length) return;
     js.forEach(j => { note(w, j, v.part, false); Quiz.again([...w.w][j] + w.l[j][1]); });   // 10번 쓴 뒤 복습에도 나온다
-    x.t = js; if (again(r)) x.again = 'X'; js.forEach(j => addDrill([...w.w][j], w.l[j][0][0], w.l[j][1], v.sheet));
+    x.t = js; x.p = v.part; if (again(r)) x.again = 'X'; js.forEach(j => addDrill([...w.w][j], w.l[j][0][0], w.l[j][1], v.sheet));
     v.bad = js; v.hint = '△ 표시했어요. 다 읽고 나서 10번 써요.'; save(); together('wrong');
   }
+  // 요일별을 끝내면 이어서 복습한다
   function finish() {
-    const r = rec();
-    r.set.forEach(i => { const w = list()[i].w, x = r.items[i]; r.seen[w] = (r.seen[w] || 0) + 1; r.miss[w] = Math.max(0, (r.miss[w] || 0) + (x?.bad || x?.t ? 1 : -1) + (x?.again === 'X' ? 1 : 0)); if (!r.miss[w]) delete r.miss[w]; });
+    settle(v.sheet);
+    if (v.sheet !== 'NEW' && review()) { say('다 읽었어요! 이제 복습할 글자를 해요.'); return step(); }
+    v.phase = 'end'; halt(); go('end', true);
+  }
+  function settle(sheet, kid = S.kid) {
+    const r = rec(sheet, kid);
+    r.set.forEach(i => { const w = list(sheet)[i].w, x = r.items[i]; r.seen[w] = (r.seen[w] || 0) + 1; r.miss[w] = Math.max(0, (r.miss[w] || 0) + (x?.bad || x?.t ? 1 : -1) + (x?.again === 'X' ? 1 : 0)); if (!r.miss[w]) delete r.miss[w]; });
     r.log.unshift({ at: Date.now(), items: r.items }); r.log.length = Math.min(r.log.length, 20);
     Object.assign(r, { i: 0, items: {}, redo: [], set: null, day: today() });
-    save(); halt(); go('end', true);
+    save(sheet, kid);
   }
   const doneToday = kid => ['WED', 'THU', 'SAT'].some(k => rec(k, kid)?.day === today());
 
   /* ---------- 화면 ---------- */
   function ending() {
-    if (!v.sheet) return '<p class="done">오늘 복습을 다 했어요!</p><button class="main" data-act="home">처음으로</button>';
+    const fresh = newLeft() ? '<p>이제 새 한자를 읽어요.</p><button class="main" data-sheet="NEW">새 한자 읽기</button>' : '';
+    if (!v.sheet) return `<p class="done">오늘 복습을 다 했어요!</p>${fresh || '<button class="main" data-act="home">처음으로</button>'}`;
     const c = todays().find(x => !isEnd(x)), d = drillsLeft(), log = rec().log[0], n = log ? Object.values(log.items).filter(x => x.bad).length : 0;
     const top = `<p class="done">${SHEETS[v.sheet]} 한자를 다 읽었어요!</p>${n ? `<p>틀린 ${n}단어도 다시 봤어요.</p>` : ''}`;
+    if (fresh) return top + fresh;
     if (d.length) return `${top}<p class="big" lang="ko">${d.map(x => x.ch).join(' ')}</p><p>△ 표시한 글자를 10번씩 써요.</p><button class="main" data-drill="${d[0].id}">쓰러 가기</button>`;
     return top + (c && canWrite() ? `<p class="giant" lang="ko">${c.ch}</p><button class="main" data-open="${c.id}">이어서 한자쓰기</button>` : '<button class="main" data-act="home">끝내기</button>');
   }
+  const newLeft = () => !!S.sheets.NEW && doneToday(S.kid) && rec('NEW').day !== today();   // 요일별을 끝냈고 새 한자가 남음
   function ready() {
-    const n = Quiz.due().length, r = v.sheet && rec(), first = n ? `<p>먼저 배운 글자 <b>${n}개</b>를 복습해요.</p>` : '';
+    const n = v.sheet && v.sheet !== 'NEW' ? 0 : Quiz.due().length, r = v.sheet && rec(), first = n ? `<p>먼저 배운 글자 <b>${n}개</b>를 복습해요.</p>` : '';
     if (!v.sheet) return `<h1>복습하기</h1>${first || '<p>오늘 복습할 글자가 없어요.</p>'}${n ? '<button class="main" data-read="start">시작</button>' : ''}`;
     return `<h1>${SHEETS[v.sheet]} 한자읽기</h1>${first}<p>${again(r) ? `다시 볼 단어 ${r.redo.length}개가 남았어요.` : r.i ? `${r.i}개까지 했어요. 이어서 해요.` : `이번에는 <b>${r.set.length}단어</b>를 골랐어요.`}</p>
       <p>한자를 보고 음과 뜻을 골라요.<br>AI가 한 번 읽으면 같이 따라 읽어요.</p><button class="main" data-read="start">시작</button>`;
@@ -159,14 +184,28 @@ const Read = (() => {
   // 처음 화면의 읽기 단추
   const DAY = ['', '', '', 'WED', 'THU', '', 'SAT'];
   const isDay = () => !!DAY[new Date().getDay()];
-  const picks = () => `<div class="sheets">${Object.keys(SHEETS).filter(k => S.sheets[k]).map(k => { const r = rec(k), n = r.set?.length; return `<button class="pick sheet" data-sheet="${k}" ${DAY[new Date().getDay()] === k ? 'data-now' : ''}><b>${SHEETS[k]}</b><span>${n && r.i >= n ? `다시 볼 단어 ${r.redo.length}개 남음` : r.i ? `이어서 ${r.i} / ${n}` : r.day === today() ? '오늘 다 읽음' : `${amount(k)}단어`}</span></button>`; }).join('')}</div>${isDay() ? '' : '<p class="msg">한자는 수요일, 목요일, 토요일에 해요. 빠진 날 것은 오늘 해도 돼요.</p>'}`;
+  const pick = (k, off) => { const r = rec(k), n = r.set?.length; return `<button class="pick sheet" data-sheet="${k}" ${off ? 'disabled' : ''} ${DAY[new Date().getDay()] === k ? 'data-now' : ''}><b>${SHEETS[k]}</b><span>${n && r.i >= n ? `다시 볼 단어 ${r.redo.length}개 남음` : r.i ? `이어서 ${r.i} / ${n}` : r.day === today() ? '오늘 다 읽음' : off ? '요일별 다음에' : `${amount(k)}단어`}</span></button>`; };
+  const picks = () => `<div class="sheets">${['WED', 'THU', 'SAT'].filter(k => S.sheets[k]).map(k => pick(k)).join('')}</div>${reviewPick()}${S.sheets.NEW ? `<div class="sheets">${pick('NEW', !canWrite())}</div>` : ''}${isDay() ? '' : '<p class="msg">한자는 수요일, 목요일, 토요일에 해요. 빠진 날 것은 오늘 해도 돼요.</p>'}`;
   // 부모님 메뉴: ○와 엄마가 확인할 것
   function report() {
     const out = Object.keys(SHEETS).filter(k => S.sheets[k]).map(k => { const r = rec(k), runs = [{ items: r.items, name: '읽는 중', no: -1 }, ...r.log.slice(0, 3).map((g, no) => ({ items: g.items, name: dayKey(g.at).slice(5).replace('-', '월 ') + '일', no }))];
       return runs.map(g => Object.entries(g.items).filter(([, x]) => x.o || x.mom || x.t || x.bad).map(([i, x]) => { const w = list(k)[i]; if (!w) return '';
         return `<li><p><b class="mid" lang="ko">${w.w}</b> ${w.l.map(l => esc(hunum(l))).join(', ')}${x.o ? ` <mark>○ ${x.told ? '알려 줌' : '모름'}</mark>` : ''}${x.t ? ` <mark>△ ${x.t.map(j => [...w.w][j]).join(' ')}</mark>` : ''} <small>${SHEETS[k]} ${g.name}</small></p>
-          ${x.e ? `<p>고른 음: <b>${esc(x.e)}</b> (바른 음: ${esc(Quiz.syllables(w).join(''))})</p>` : ''}${x.h ? `<p>고른 뜻: <b lang="ko">${[...w.w][x.h[0]]}</b> ${esc(x.h[1])} (바른 뜻: ${esc(w.l[x.h[0]][0][0])})</p>` : ''}${x.again ? `<p>끝에 다시: ${x.again === 'O' ? '맞음' : '또 틀림'}</p>` : ''}${x.heard?.length ? `<p>앱이 들은 말: ${x.heard.map(esc).join(' / ')}</p>` : ''}${x.mom ? `<div class="line">${[['O', '맞게 읽음'], ['X', '틀림']].map(([m, t]) => `<button class="sub" data-mark="${k}|${g.no}|${i}|${m}" aria-pressed="${x.mom === m}">${t}</button>`).join('')}</div>` : ''}</li>`; }).join('')).join(''); }).join('');
+          ${x.e ? `<p>고른 음: <b>${esc(x.e)}</b> (바른 음: ${esc(Quiz.syllables(w).join(''))})</p>` : ''}${x.h ? `<p>고른 뜻: <b lang="ko">${[...w.w][x.h[0]]}</b> ${esc(x.h[1])} (바른 뜻: ${esc(w.l[x.h[0]][0][0])})</p>` : ''}${x.again ? `<p>끝에 다시: ${x.again === 'O' ? '맞음' : '또 틀림'}</p>` : ''}<button class="link" data-erase="${k}|${g.no}|${i}">실수예요, 지우기</button>${x.heard?.length ? `<p>앱이 들은 말: ${x.heard.map(esc).join(' / ')}</p>` : ''}${x.mom ? `<div class="line">${[['O', '맞게 읽음'], ['X', '틀림']].map(([m, t]) => `<button class="sub" data-mark="${k}|${g.no}|${i}|${m}" aria-pressed="${x.mom === m}">${t}</button>`).join('')}</div>` : ''}</li>`; }).join('')).join(''); }).join('');
     return out ? `<ol class="rec">${out}</ol>` : '<p>아직 표시한 것이 없습니다.</p>';
+  }
+  // 실수로 누른 단어 하나를 지운다: 틀린 수, 틀려서 생긴 복습, 다시 물을 차례, 아직 안 쓴 △까지
+  async function erase(d) {
+    const [k, no, i] = d.split('|'), kid = S.kid, r = rec(k), run = +no < 0 ? r : r.log[no], x = run?.items[i], w = list(k)[i]; if (!x) return;
+    const a = await window.ask(`<h2><span lang="ko">${w.w}</span> ${esc(w.r)}</h2><p>이 단어에서 틀린 기록을 지울까요? 이 단어 때문에 생긴 복습과 아직 쓰지 않은 △ 글자도 없어집니다.</p>`, '지우기');
+    if (!a.ok || run.items[i] !== x) return;
+    const noted = x.bad || x.t || [], part = x.h ? 'h' : x.e ? 'e' : x.p || 'e', told = j => x.told && (k === 'NEW' || color(w, j, kid) === 'blue');
+    new Set([...noted, ...(x.t || [])]).forEach(j => Quiz.undo([...w.w][j] + w.l[j][1], noted.includes(j) && !told(j) ? part : null, kid));
+    if (x.t) { const chs = x.t.map(j => [...w.w][j]); drills[kid] = drills[kid].filter(y => !(y.sheet === k && chs.includes(y.ch) && untouched(y, kid))); saveDrills(kid); }
+    delete run.items[i];
+    if (run === r) { r.redo = r.redo.filter(n => n !== +i); if (r.set && r.i >= r.set.length && !r.redo.length) settle(k, kid); }
+    else { const n = (r.miss[w.w] || 0) - (x.bad || x.t ? 1 : 0) - (x.again === 'X' ? 1 : 0); if (n > 0) r.miss[w.w] = n; else delete r.miss[w.w]; }
+    save(k, kid); render(); say('지웠습니다.');
   }
   function mark(d) { const [k, no, i, m] = d.split('|'), r = rec(k), x = (+no < 0 ? r.items : r.log[no].items)[i]; x.mom = x.mom === m ? '?' : m; save(k); render(); }
   // 버전 5까지는 모든 단어를 차례로 읽었다. 그 기록은 log로 옮기고, 읽은 단어는 나온 것으로 센다
@@ -187,4 +226,4 @@ const Read = (() => {
     drills[kid] = drills[kid].filter(d => !untouched(d, kid)); saveDrills(kid); Quiz.wipe(kid); render(); say('읽기 기록을 지웠습니다.');
   }
   const load = () => Promise.all([Quiz.load(), Exam.load(), ...S.names.flatMap((_, kid) => Object.keys(S.sheets).map(async k => { const key = kid + '/' + k; reads[key] = renew(reads[key] || await Store.get(`read/${kid}/${k}`) || { i: 0, items: {}, log: [], day: '' }, list(k)); }))]);
-  return { wipe, open, page, picks, report, mark, load, halt, doneToday, color, act, v, rec, step, now, choose, amount, renew };})();
+  return { wipe, erase, pool, pick, open, page, picks, report, mark, load, halt, doneToday, color, act, v, rec, step, now, choose, amount, renew };})();

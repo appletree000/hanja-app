@@ -95,6 +95,20 @@ const Quiz = (() => {
   }
   // 읽기 기록 지우기: 맞음·틀림과 복습을 비운다. 쓰기를 끝낸 글자의 복습은 fill이 쓴 날부터 다시 잡는다
   function wipe(kid = S.kid) { know[kid] = {}; done[kid] = { day: '', n: 0 }; Store.set('revday/' + kid, done[kid]).catch(failed); save(kid); }
+  // 실수로 누른 것 지우기. part가 없으면 틀린 수는 그대로 두고 복습만 살핀다. 틀린 것이 하나도 안 남으면 틀려서 생긴 복습도 없앤다
+  function undo(key, part, kid = S.kid) {
+    const k = know[kid]?.[key]; if (!k) return;
+    if (part && !k[part][1]) part = part === 'e' ? 'h' : 'e';
+    if (part && k[part][1] && !--k[part][1]) fix(k, part);
+    calm(k); save(kid);
+  }
+  const fix = (k, part) => { if (k[part][0]) k['l' + part] = true; else delete k['l' + part]; };
+  const calm = k => { if (!k.e[1] && !k.h[1] && k.rev?.why === 'miss') delete k.rev; };
+  async function forgive(key) {
+    const kid = S.kid, k = know[kid][key], a = await ask(`<h2><span lang="ko">${chOf(key)}</span> ${esc(show(key))}</h2><p>이 글자를 틀린 기록을 모두 지울까요? 맞힌 기록은 남습니다.</p>`, '지우기');
+    if (!a.ok || know[kid][key] !== k) return;
+    for (const p of ['e', 'h']) { if (k[p][1] || k['l' + p] === false) { k[p][1] = 0; fix(k, p); } } calm(k); save(kid); render(); say('지웠습니다.');
+  }
   async function load() { for (let kid = 0; kid < S.names.length; kid++) { know[kid] ||= await Store.get('know/' + kid) || {}; done[kid] ||= await Store.get('revday/' + kid) || { day: '', n: 0 }; } }
 
   /* ---------- 부모님 메뉴 ---------- */
@@ -113,9 +127,9 @@ const Quiz = (() => {
   function report() {
     const g = groups(), day = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일`, when = {}; g.review.forEach(([key, k]) => { (when[k.rev.due <= today() ? '오늘' : day(k.rev.due)] ||= []).push(key); });
     return `<dl class="know"><dt>읽을 줄 아는 글자 <b>${g.can.length}</b></dt><dd lang="ko">${g.can.map(chOf).join(' ') || '아직 없습니다.'}</dd>
-      <dt>헷갈리는 글자 <b>${g.mixed.length}</b></dt><dd>${g.mixed.map(k => { const x = know[S.kid][k]; return `<mark><b lang="ko">${chOf(k)}</b> ${esc(show(k))}${x.e[1] ? `, 음 ${x.e[1]}번` : ''}${x.h[1] ? `, 뜻 ${x.h[1]}번` : ''} 틀림</mark>`; }).join(' ') || '없습니다.'}</dd>
+      <dt>헷갈리는 글자 <b>${g.mixed.length}</b></dt><dd>${g.mixed.map(k => { const x = know[S.kid][k]; return `<mark><b lang="ko">${chOf(k)}</b> ${esc(show(k))}${x.e[1] ? `, 음 ${x.e[1]}번` : ''}${x.h[1] ? `, 뜻 ${x.h[1]}번` : ''} 틀림</mark><button class="link" data-forgive="${k}">지우기</button>`; }).join(' ') || '없습니다.'}</dd>
       <dt>복습할 글자 <b>${g.review.length}</b></dt><dd>${Object.entries(when).map(([d, ks]) => `<p>${d}: <b lang="ko">${ks.map(chOf).join(' ')}</b></p>`).join('') || '없습니다.'}</dd>
       ${g.half.length ? `<dt>음은 맞았고 뜻은 아직 묻지 않은 글자 <b>${g.half.length}</b></dt><dd lang="ko">${g.half.map(chOf).join(' ')}</dd>` : ''}</dl>`;
   }
-  return { wipe, forms, hard, wrongs, all: ch => chars().get(ch), eum, hun, which, note, again, passed, due, did, count, card, word, load, report, groups, syllables, same, letter, chOf, eumOf, addDays, DAYS };
+  return { wipe, undo, forgive, forms, hard, wrongs, all: ch => chars().get(ch), eum, hun, which, note, again, passed, due, did, count, card, word, load, report, groups, syllables, same, letter, chOf, eumOf, addDays, DAYS };
 })();
