@@ -1,5 +1,5 @@
 // 한자읽기: 앱이 단어를 골라 하나씩 띄운다. 아이가 음과 뜻을 고르면 AI가 한 번 읽고, 같이 따라 읽은 뒤 "다 읽었어요"로 넘어간다.
-// 한 번에 요일별 단어의 절반쯤(새 한자는 일주일 세 번에 절반)을 고른다. 다음에는 안 나온 단어를 먼저 고르고, 많이 틀린 단어는 다시 넣는다.
+// 한 번에 단어의 절반을 한다. 같은 날 두 아이에게는 서로 다른 절반이 나오고, 다음 주에는 바뀐다. 지난번에 틀린 단어는 자기 절반이 아니어도 다시 넣는다.
 // 틀린 단어는 끝에 한 번 더 묻는다. 틀렸다고 △를 붙이지는 않는다.
 // 차례: 요일별 한자 → 틀린 단어 다시 → 복습할 글자 → 새 한자 → △ 10번 쓰기 → 한자쓰기. 새 한자는 오늘 쓸 글자의 앞에서 배운 것까지만 나온다
 // 기록 reads['아이/종이']: set 이번에 고른 단어 번호(없으면 다음에 새로 고름), i set에서 다음 차례, redo 끝에 다시 물을 단어 번호, seen·miss { 단어: 나온·틀린 횟수 }, log 끝낸 기록, day 마지막으로 끝낸 날
@@ -44,9 +44,24 @@ const Read = (() => {
   const review = () => { const due = Quiz.due(); v.rev = due.length ? { left: due, card: null, word: null } : null; return !!v.rev; };
   const rest = () => { lock?.release?.().catch(() => {}); lock = null; };
   function halt() { turn++; window.speechSynthesis?.cancel(); rest(); v.rev = null; if (v.phase === 'end') return; v.phase = 'ready'; if (v.sheet && !rec()?.set) v.sheet = null; }   // 다 읽고 복습하다가 멈추면 복습만 남는다
-  // 이번에 읽을 단어 고르기: 많이 틀린 단어를 먼저(3분의 1까지), 나머지는 적게 나온 단어부터
+  // 몇 번째 차례인지. 두 아이가 패드를 따로 쓰므로 날짜만으로 정한다. 요일별은 주마다, 새 한자는 수·목·토마다 1씩 는다
+  function turnNo(sheet, day = today()) {
+    const [y, m, d] = day.split('-').map(Number), n = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(2026, 11, 28)) / 864e5), week = Math.floor(n / 7), at = n - week * 7;   // 2026-12-28은 월요일
+    return sheet === 'NEW' ? week * 3 + (at < 3 ? 0 : at < 5 ? 1 : 2) : week;
+  }
+  // 이번 차례에 그 아이가 맡는 절반. 두 번 나오는 단어도 한쪽에만 들어가게 단어마다 번호를 매긴다
+  function half(sheet, kid = S.kid, no = turnNo(sheet)) {
+    const at = new Map(); list(sheet).forEach(w => { if (!at.has(w.w)) at.set(w.w, at.size); });
+    return pool(sheet, kid).filter(i => (at.get(list(sheet)[i].w) + no + kid) % 2 === 0);
+  }
   const MOST = 41;   // 새 한자를 한 번에 가장 많이 고르는 수
-  const amount = (sheet, kid = S.kid) => { const n = Math.ceil(pool(sheet, kid).length / 2); return sheet === 'NEW' ? Math.min(MOST, n) : n; };
+  const amount = (sheet, kid = S.kid, no) => { const n = half(sheet, kid, no).length; return sheet === 'NEW' ? Math.min(MOST, n) : n; };
+  function choose(sheet, kid = S.kid, no = turnNo(sheet)) {
+    const L = list(sheet), r = rec(sheet, kid), mine = half(sheet, kid, no), need = amount(sheet, kid, no), luck = L.map(() => Math.random()), miss = i => r.miss[L[i].w] || 0, bad = i => miss(i) * 2 + Quiz.wrongs(L[i], kid);
+    const back = pool(sheet, kid).filter(i => miss(i) && !mine.includes(i)).sort((a, b) => miss(b) - miss(a) || luck[a] - luck[b]).slice(0, Math.floor(need / 3));   // 다른 절반에서 틀렸던 단어
+    const rest = mine.sort((a, b) => !!bad(b) - !!bad(a) || (r.seen[L[a].w] || 0) - (r.seen[L[b].w] || 0) || luck[a] - luck[b]);
+    return [...back, ...rest.slice(0, need - back.length)].sort((a, b) => a - b);
+  }
   // 고를 수 있는 단어 번호. 새 한자의 단어는 한자쓰기 차례대로 있다. 오늘 쓸 첫 글자의 단어가 시작되는 자리 앞까지만, 아직 안 쓴 글자가 든 단어는 빼고
   function pool(sheet, kid = S.kid) {
     const L = list(sheet), all = L.map((_, i) => i); if (sheet !== 'NEW' || !S.chars.length) return all;
@@ -55,12 +70,6 @@ const Read = (() => {
     let end = at + 1; while (at >= 0 && end < L.length && has(end, S.chars.at(-1))) end++;
     const stop = not.length ? from.slice(S.chars.indexOf(not[0])).find(i => i !== undefined) ?? end : end;
     return all.slice(0, stop).filter(i => !not.some(c => has(i, c)));
-  }
-  function choose(sheet, kid = S.kid) {
-    const L = list(sheet), r = rec(sheet, kid), can = pool(sheet, kid), need = amount(sheet, kid), luck = L.map(() => Math.random());
-    const hard = can.map(i => [i, (r.miss[L[i].w] || 0) * 2 + Quiz.wrongs(L[i], kid)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1] || luck[a[0]] - luck[b[0]]).slice(0, Math.floor(need / 3)).map(x => x[0]);
-    const rest = can.filter(i => !hard.includes(i)).sort((a, b) => (r.seen[L[a].w] || 0) - (r.seen[L[b].w] || 0) || luck[a] - luck[b]);
-    return [...hard, ...rest.slice(0, need - hard.length)].sort((a, b) => a - b);
   }
   const quiz = () => { v.q = Quiz.eum(now()); go('eum', true); };
   function step() {
@@ -172,10 +181,12 @@ const Read = (() => {
     const face = (under, hot = []) => `<div class="say less">${cs.map((ch, j) => `<div${hot.includes(j) ? ' class="hot"' : ''}><span class="${color(w, j)}" lang="ko">${ch}</span><b>${under(j)}</b></div>`).join('')}</div>`;
     const wrap = (who, body) => `<div class="paper">${bar}<section class="turn"><p class="whose">${v.rev ? '복습: ' : ''}${who}</p>${body}</section></div>`;
     const tiles = cls => `<div class="tiles ${cls}">${q.tiles.map((t, n) => `<button data-read="t${n}">${esc(t)}</button>`).join('')}</div>`, told = j => v.told.includes(j) ? `<small>${esc(hunum(w.l[j]))}</small>` : '';
+    // 글자판은 한자 옆에: 첫째는 왼쪽, 둘째는 오른쪽. 모를 때 누르는 단추는 잘못 누르지 않게 글자판에서 떨어진 한자 아래에 둔다
+    const beside = (word, pad) => `<div class="beside${S.kid === 0 ? ' left' : ''}"><div>${word}<div class="line mid">${help}</div></div><div class="pad">${pad}</div></div>`;
     const help = `${untold().length ? btn('ask', v.sheet === 'NEW' ? '안 배웠어요' : '파란 글자 알려 줘요') : ''}${btn('give', '모르겠어요', 'link')}`;
     if (v.phase === 'pick') return wrap('모르는 글자를 눌러요', `<div class="say">${cs.map((ch, j) => `<button data-read="c${j}" aria-pressed="${v.pick.includes(j)}"><span class="${color(w, j)}" lang="ko">${ch}</span></button>`).join('')}</div><div class="line mid">${btn('mark3', '골랐어요', 'main', !v.pick.length)}${btn('back', '다시 해 볼래요', 'link')}</div>`);
-    if (v.phase === 'eum') return wrap(cs.length > 1 ? '음을 차례대로 눌러요' : '음을 눌러요', `${face(j => `<i class="slot">${esc(v.got[j] || '')}</i>${told(j)}`, [v.got.length])}${tiles('')}<div class="line mid">${btn('undo', '지우기', 'sub', !v.got.length)}${help}</div>`);
-    if (v.phase === 'hun') return wrap(`<span lang="ko">${cs[q.j]}</span>의 뜻을 눌러요`, `${face(told, [q.j])}${tiles('two')}<div class="line mid">${help}</div>`);
+    if (v.phase === 'eum') return wrap(cs.length > 1 ? '음을 차례대로 눌러요' : '음을 눌러요', beside(face(j => `<i class="slot">${esc(v.got[j] || '')}</i>${told(j)}`, [v.got.length]), `${tiles('')}<div class="line mid">${btn('undo', '지우기', 'sub', !v.got.length)}</div>`));
+    if (v.phase === 'hun') return wrap(`<span lang="ko">${cs[q.j]}</span>의 뜻을 눌러요`, beside(face(told, [q.j]), tiles('two')));
     const bad = v.phase === 'wrong';
     return wrap(v.spoken ? '같이 따라 읽어요' : bad ? '바른 답이에요. AI가 읽어요' : '맞아요! AI가 읽어요', `${face(j => esc(hunum(w.l[j])), v.bad)}<p class="whole">${esc(w.r)}</p>${bad && q.chosen ? `<p class="hint">고른 것: ${esc(q.chosen)}</p>` : ''}${v.hint ? `<p class="hint" role="status">${esc(v.hint)}</p>` : ''}<div class="line mid">${btn('seen', '다 읽었어요', 'main', !v.spoken)}${btn('replay', '다시 듣기', 'link', !v.spoken)}</div>`);
   }
@@ -226,4 +237,4 @@ const Read = (() => {
     drills[kid] = drills[kid].filter(d => !untouched(d, kid)); saveDrills(kid); Quiz.wipe(kid); render(); say('읽기 기록을 지웠습니다.');
   }
   const load = () => Promise.all([Quiz.load(), Exam.load(), ...S.names.flatMap((_, kid) => Object.keys(S.sheets).map(async k => { const key = kid + '/' + k; reads[key] = renew(reads[key] || await Store.get(`read/${kid}/${k}`) || { i: 0, items: {}, log: [], day: '' }, list(k)); }))]);
-  return { wipe, erase, pool, pick, open, page, picks, report, mark, load, halt, doneToday, color, act, v, rec, step, now, choose, amount, renew };})();
+  return { wipe, half, turnNo, erase, pool, pick, open, page, picks, report, mark, load, halt, doneToday, color, act, v, rec, step, now, choose, amount, renew };})();
