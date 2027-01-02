@@ -1,6 +1,6 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'hanja-app-11';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
+const VERSION = 'hanja-app-12';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
 const CELLS = 12, DAILY = 2, HELP = 2, DRILL = 10;   // 글자마다 쓰는 칸, 하루에 하는 글자, 엄마에게 넘길 수 있게 되는 틀린 횟수
 
 // 다른 앱과 같은 주소에 올려도 섞이지 않게 저장 이름을 다르게 한다.

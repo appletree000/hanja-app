@@ -7,6 +7,7 @@ const Judge = (() => {
   const MEAN = 15;       // 모든 획이 벗어난 정도의 평균. 낙서가 통과하지 않게 한다
   const SURE = 6;        // 두 획이 바뀐 것인지 분명하지 않으면 획순은 맞은 것으로 본다
   const SHORT = 25;      // 이보다 짧은 획은 거꾸로 그어도 따지지 않는다
+  const BREAKS = 5, PIECES = 4, JOIN = .15;   // 펜이 떨어져 더 세어진 획을 몇 개까지 잇는지, 한 획이 몇 조각까지인지, 조각 사이가 글자 크기의 얼마까지인지
 
   const pairs = p => { const o = []; for (let i = 0; i < p.length; i += 2) o.push([p[i], p[i + 1]]); return o; };
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -60,16 +61,45 @@ const Judge = (() => {
   const size = list => { const all = list.flatMap(pairs), xs = all.map(p => p[0]), ys = all.map(p => p[1]); return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1); };
   const join = (list, i) => [...list.slice(0, i), [...list[i], ...list[i + 1]], ...list.slice(i + 2)];
 
+  // 쓴 획을 정답 획에 차례대로 맞춰 본다. 펜이 살짝 떨어져 끊긴 조각은 잇고, 두 획을 이어 쓴 것은 정답도 잇고, 스친 점은 뺀다.
+  // 돌려주는 값: 수가 같아진 [쓴 획들, 정답 획들] 또는 null
+  function align(strokes, model) {
+    const m = strokes.length, n = model.length, zs = size(strokes), zm = size(model), ls = strokes.map(p => len(p) / zs), lm = model.map(p => len(p) / zm), l2 = model.map((p, j) => j + 1 < n ? len([...p, ...model[j + 1]]) / zm : 0);
+    if (m > n + BREAKS || m < n - 2) return null;
+    const near = strokes.map((p, i) => i + 1 < m && dist(p.slice(-2), strokes[i + 1]) < zs * JOIN), T = fit(model.map(pairs)), line12 = p => even(p.flat());
+    const t1 = T.map(line12), t2 = T.map((p, j) => j + 1 < n ? line12([...p, ...T[j + 1]]) : null);
+    let s = fit(strokes.map(pairs)), way = null;
+    for (let turn = 0; turn < 3; turn++) {
+      const best = Array.from({ length: m + 1 }, () => Array(n + 1).fill(null)); best[0][0] = { c: 0 };
+      const put = (i, j, c, from, step) => { if (!best[i][j] || c < best[i][j].c) best[i][j] = { c, from, step }; };
+      const parts = s.map((p, i) => { const o = [line12(p)]; for (let k = 1, q = p; k < PIECES && i + k < m && near[i + k - 1]; k++) { q = [...q, ...s[i + k]]; o.push(line12(q)); } return o; });
+      for (let i = 0; i < m; i++) for (let j = 0; j <= n; j++) { const b = best[i][j]; if (!b) continue;
+        if (ls[i] < .06) put(i + 1, j, b.c + 6, [i, j], 'skip');
+        if (j < n) { let l = 0; parts[i].forEach((p, k) => { l += ls[i + k]; if (!k || l < lm[j] * 1.5 + .06) put(i + k + 1, j + 1, b.c + both(p, t1[j]) + k * 3, [i, j], 'one'); }); }
+        if (j + 1 < n && ls[i] > .8 * l2[j]) put(i + 1, j + 2, b.c + 2 * both(parts[i][0], t2[j]) + 3, [i, j], 'two'); }
+      if (!best[m][n]) return null;
+      way = []; for (let at = [m, n]; at[0] || at[1]; at = best[at[0]][at[1]].from) way.unshift([best[at[0]][at[1]], at]);
+      const f = [], g = []; way.forEach(([b, to]) => { if (b.step === 'skip') return; const [i, j] = b.from, p = parts[i][to[0] - i - 1], q = b.step === 'two' ? t2[j] : t1[j]; f.push(...(gap([...p].reverse(), q) < gap(p, q) ? [...p].reverse() : p)); g.push(...q); });
+      const fx = line(f.map(p => p[0]), g.map(p => p[0])), fy = line(f.map(p => p[1]), g.map(p => p[1])); s = s.map(p => p.map(([x, y]) => [fx(x), fy(y)]));
+    }
+    const used = way.filter(([b]) => b.step !== 'skip'), twos = used.filter(([b]) => b.step === 'two').length;
+    if (twos > (n < 8 ? 1 : 2)) return null;
+    return [used.map(([b, to]) => strokes.slice(b.from[0], to[0]).flat()), used.map(([b, to]) => model.slice(b.from[1], to[1]).flat())];
+  }
   // { ok } 또는 { ok: false, kind, why, at: 아이가 쓴 몇 번째 획(0부터), right: 보여 줄 정답 획 }
   function check(strokes, model) {
     const n = model.length, m = strokes.length, zs = size(strokes), zm = size(model);
     // 펜이 살짝 닿아 생긴 점은 뺀다
     let s = strokes; while (s.length > n) { const l = s.map(len), i = l.indexOf(Math.min(...l)); if (l[i] > zs * .04) break; s = s.filter((_, k) => k !== i); }
-    if (s.length === n) return compare(s, model);
+    const first = s.length === n ? compare(s, model) : null;
+    if (first && first.kind !== 'shape') return first;
     // 두 획을 이어 썼거나, 한 획을 끊어 쓴 것은 맞은 것으로 본다. 획을 빠뜨린 것은 길이가 모자라서 걸린다
     if (s.length === n - 1) for (let i = 0; i < n - 1; i++) { const one = join(model, i); if (len(s[i]) / zs > .8 * len(one[i]) / zm && compare(s, one).ok) return { ok: true }; }
     if (s.length === n + 1) for (let i = 0; i < n; i++) if (dist(s[i].slice(-2), s[i + 1]) < zs * .12 && compare(join(s, i), model).ok) return { ok: true };
-    return { ok: false, kind: 'count', why: `${n}획인데 ${m}획으로 썼어요.`, at: null, right: null };
+    for (const list of s === strokes ? [s] : [s, strokes]) { const two = align(list, model); if (two && compare(...two).ok) return { ok: true }; }
+    if (first) return first;
+    const l = strokes.map(len);   // 많을 때는 가장 짧은 조각을 빨갛게 보여 준다
+    return { ok: false, kind: 'count', why: m > n ? `${n}획인데 펜이 ${m}번 닿았어요. 한 획은 떼지 말고 써요.` : `${n}획인데 ${m}획으로 썼어요.`, at: m > n ? l.indexOf(Math.min(...l)) : null, right: null };
   }
   function compare(strokes, model) {
     const n = model.length;
