@@ -86,7 +86,7 @@ const Read = (() => {
   // AI가 한 번 읽고 같이 따라 읽는다. AI가 다 읽어야 넘어갈 수 있다
   function together(phase) {
     turn++; v.spoken = false; go(phase, true); const w = now();
-    talk([...w.l.map(hunum), w.r].filter(Boolean).join(', ') + '. 같이 따라 읽자!', () => { v.spoken = true; render(); });
+    talk([...w.l.map(hunum), w.r].filter(Boolean).join(', '), () => { v.spoken = true; render(); });
   }
   function seen() {   // 다 읽었어요
     turn++; window.speechSynthesis?.cancel();
